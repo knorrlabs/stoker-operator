@@ -76,6 +76,11 @@ type GatewaySyncReconciler struct {
 
 	// backoff tracks consecutive failures per CR for exponential backoff.
 	backoff map[types.NamespacedName]*backoffState
+
+	// handledWebhookAt records, per CR, the stoker.io/requested-at value whose
+	// ref has already been resolved, so each webhook request bypasses the
+	// resolution cache exactly once (#303).
+	handledWebhookAt map[types.NamespacedName]string
 }
 
 // +kubebuilder:rbac:groups=stoker.io,resources=gatewaysyncs,verbs=get;list;watch;update;patch
@@ -495,9 +500,16 @@ func (r *GatewaySyncReconciler) resolveRef(ctx context.Context, gs *stokerv1alph
 		ref = requested
 	}
 
+	// A webhook request not yet resolved must reach ls-remote even when the ref
+	// name is unchanged: a push to a tracked branch keeps the name but moves the
+	// commit (#303).
+	key := types.NamespacedName{Name: gs.Name, Namespace: gs.Namespace}
+	requestedAt := gs.Annotations[stokertypes.AnnotationRequestedAt]
+	pendingWebhook := requestedAt != "" && requestedAt != r.handledWebhook(key)
+
 	// If the ref is already resolved at the desired ref and was resolved recently,
 	// return cached result to avoid redundant ls-remote calls on status-triggered reconciles.
-	if gs.Status.RefResolutionStatus == "Resolved" && gs.Status.LastSyncRef == ref &&
+	if !pendingWebhook && gs.Status.RefResolutionStatus == "Resolved" && gs.Status.LastSyncRef == ref &&
 		gs.Status.LastSyncCommit != "" && gs.Status.LastSyncTime != nil {
 		sinceLastSync := time.Since(gs.Status.LastSyncTime.Time)
 		if sinceLastSync < r.pollingInterval(gs) {
@@ -527,7 +539,31 @@ func (r *GatewaySyncReconciler) resolveRef(ctx context.Context, gs *stokerv1alph
 	lsCtx, cancel := context.WithTimeout(ctx, lsRemoteTimeout)
 	defer cancel()
 
-	return r.GitClient.LsRemote(lsCtx, gs.Spec.Git.Repo, ref, auth)
+	result, err := r.GitClient.LsRemote(lsCtx, gs.Spec.Git.Repo, ref, auth)
+	if err == nil && pendingWebhook {
+		r.markWebhookHandled(key, requestedAt)
+	}
+	return result, err
+}
+
+// handledWebhook returns the requested-at value last resolved for a CR.
+func (r *GatewaySyncReconciler) handledWebhook(key types.NamespacedName) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return r.handledWebhookAt[key]
+}
+
+// markWebhookHandled records that the webhook request stamped requestedAt has
+// been resolved for a CR.
+func (r *GatewaySyncReconciler) markWebhookHandled(key types.NamespacedName, requestedAt string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.handledWebhookAt == nil {
+		r.handledWebhookAt = make(map[types.NamespacedName]string)
+	}
+	r.handledWebhookAt[key] = requestedAt
 }
 
 // resolveGitHubAppToken returns a cached GitHub App installation token, exchanging

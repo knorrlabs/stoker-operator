@@ -1162,6 +1162,63 @@ var _ = Describe("GatewaySync Controller", func() {
 		})
 	})
 
+	Context("Webhook requests and the ref resolution cache", func() {
+		// A branch keeps its name across pushes, so a webhook for it must reach
+		// ls-remote once even while the cache would otherwise serve the old
+		// commit (#303).
+		cachedCR := func(annotations map[string]string) *stokerv1alpha1.GatewaySync {
+			now := metav1.Now()
+			return &stokerv1alpha1.GatewaySync{
+				ObjectMeta: metav1.ObjectMeta{Name: "webhook-cache", Namespace: "default", Annotations: annotations},
+				Spec:       stokerv1alpha1.GatewaySyncSpec{Git: stokerv1alpha1.GitSpec{Repo: "https://example.com/repo.git", Ref: "main"}},
+				Status: stokerv1alpha1.GatewaySyncStatus{
+					RefResolutionStatus: "Resolved",
+					LastSyncRef:         "main",
+					LastSyncCommit:      "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+					LastSyncTime:        &now,
+				},
+			}
+		}
+		moved := git.Result{Commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", Ref: "main"}
+
+		It("should serve the cached commit when no webhook is pending", func() {
+			fg := &fakeGitClient{result: moved}
+			r := newReconciler(fg)
+
+			result, err := r.resolveRef(context.Background(), cachedCR(nil))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.Commit).To(Equal("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"))
+			Expect(fg.calls).To(Equal(0))
+		})
+
+		It("should re-resolve once per webhook request for an unchanged ref", func() {
+			fg := &fakeGitClient{result: moved}
+			r := newReconciler(fg)
+			first := cachedCR(map[string]string{
+				stokertypes.AnnotationRequestedRef: "main",
+				stokertypes.AnnotationRequestedAt:  "2026-11-29T10:00:00.1Z",
+			})
+
+			result, err := r.resolveRef(context.Background(), first)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.Commit).To(Equal(moved.Commit))
+			Expect(fg.calls).To(Equal(1))
+
+			// The same request again (e.g. a status-triggered reconcile) uses the cache.
+			_, err = r.resolveRef(context.Background(), first)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(fg.calls).To(Equal(1))
+
+			// A new request for the same branch resolves again.
+			second := cachedCR(map[string]string{
+				stokertypes.AnnotationRequestedAt: "2026-11-29T10:00:05.2Z",
+			})
+			_, err = r.resolveRef(context.Background(), second)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(fg.calls).To(Equal(2))
+		})
+	})
+
 	Context("Profile validation", func() {
 		const resourceName = "test-profile-validation"
 		const secretName = "test-secret-profile-val"
