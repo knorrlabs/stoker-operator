@@ -948,6 +948,7 @@ func (r *GatewaySyncReconciler) SetupWithManager(mgr ctrl.Manager) error {
 		Owns(&corev1.Secret{}).
 		Owns(&rbacv1.RoleBinding{}).
 		Watches(&corev1.Pod{}, handler.EnqueueRequestsFromMapFunc(r.findGatewaySyncForPod)).
+		Watches(&corev1.ConfigMap{}, handler.EnqueueRequestsFromMapFunc(r.findGatewaySyncForStatusConfigMap)).
 		WithOptions(controller.Options{MaxConcurrentReconciles: 5}).
 		Named("gatewaysync").
 		Complete(r)

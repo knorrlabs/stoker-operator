@@ -39,6 +39,30 @@ func (r *GatewaySyncReconciler) findGatewaySyncForPod(ctx context.Context, pod c
 	}
 }
 
+// statusConfigMapPrefix names the ConfigMap agents write per-gateway status to:
+// stoker-status-{crName}, in the CR's namespace.
+const statusConfigMapPrefix = "stoker-status-"
+
+// findGatewaySyncForStatusConfigMap maps an agent's status ConfigMap to its
+// GatewaySync. Agents create that ConfigMap without an owner reference, so
+// Owns() never sees their writes and the CR would otherwise only pick up a
+// finished sync on its next periodic requeue (#302).
+func (r *GatewaySyncReconciler) findGatewaySyncForStatusConfigMap(_ context.Context, cm client.Object) []reconcile.Request {
+	crName, ok := strings.CutPrefix(cm.GetName(), statusConfigMapPrefix)
+	if !ok || crName == "" {
+		return nil
+	}
+
+	return []reconcile.Request{
+		{
+			NamespacedName: types.NamespacedName{
+				Name:      crName,
+				Namespace: cm.GetNamespace(),
+			},
+		},
+	}
+}
+
 // discoverGateways lists all pods in the CR's namespace with annotation stoker.io/cr-name
 // matching gs.Name. For each matching pod in Running phase, it builds a DiscoveredGateway.
 //
@@ -147,7 +171,7 @@ func hasSyncAgent(pod *corev1.Pod) bool {
 func (r *GatewaySyncReconciler) collectGatewayStatus(ctx context.Context, gs *stokerv1alpha1.GatewaySync, gateways []stokerv1alpha1.DiscoveredGateway, podCreated map[string]metav1.Time) []stokerv1alpha1.DiscoveredGateway {
 	log := logf.FromContext(ctx)
 
-	cmName := fmt.Sprintf("stoker-status-%s", gs.Name)
+	cmName := statusConfigMapPrefix + gs.Name
 	cm := &corev1.ConfigMap{}
 	key := types.NamespacedName{Name: cmName, Namespace: gs.Namespace}
 

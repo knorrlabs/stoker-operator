@@ -1162,6 +1162,26 @@ var _ = Describe("GatewaySync Controller", func() {
 		})
 	})
 
+	Context("Status ConfigMap to CR mapping", func() {
+		It("should map an agent status ConfigMap to its GatewaySync", func() {
+			r := newReconciler(&fakeGitClient{})
+			cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: "stoker-status-my-gs", Namespace: "plant-a"}}
+
+			requests := r.findGatewaySyncForStatusConfigMap(context.Background(), cm)
+			Expect(requests).To(HaveLen(1))
+			Expect(requests[0].NamespacedName.Name).To(Equal("my-gs"))
+			Expect(requests[0].NamespacedName.Namespace).To(Equal("plant-a"))
+		})
+
+		It("should ignore other ConfigMaps", func() {
+			r := newReconciler(&fakeGitClient{})
+			for _, name := range []string{"stoker-metadata-my-gs", "stoker-status-", "kube-root-ca.crt"} {
+				cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "default"}}
+				Expect(r.findGatewaySyncForStatusConfigMap(context.Background(), cm)).To(BeNil(), name)
+			}
+		})
+	})
+
 	Context("Profile validation", func() {
 		const resourceName = "test-profile-validation"
 		const secretName = "test-secret-profile-val"
