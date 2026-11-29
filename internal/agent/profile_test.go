@@ -157,19 +157,20 @@ func TestBuildSyncPlan_RequiredMissing(t *testing.T) {
 	}
 }
 
-// An optional mapping whose source is gone from the repo is kept in the plan
-// with its declared type, so the sync engine can clean what it synced (#301).
-func TestBuildSyncPlan_OptionalMissingKeepsMapping(t *testing.T) {
+// An optional mapping whose source is gone from the repo is left out of the
+// plan instead of failing it, and its destination is not managed (#301).
+func TestBuildSyncPlan_OptionalMissingIsSkipped(t *testing.T) {
 	tmp := t.TempDir()
 	repoPath := filepath.Join(tmp, "repo")
 	liveDir := filepath.Join(tmp, "live")
 
-	if err := os.MkdirAll(repoPath, 0755); err != nil {
+	if err := os.MkdirAll(filepath.Join(repoPath, "projects"), 0755); err != nil {
 		t.Fatal(err)
 	}
 
 	profile := &stokertypes.ResolvedProfile{
 		Mappings: []stokertypes.ResolvedMapping{
+			{Source: "projects", Destination: "projects", Type: mappingTypeDir},
 			{Source: "gone-dir", Destination: "config", Type: mappingTypeDir},
 			{Source: "gone-file.json", Destination: "settings.json", Type: mappingTypeFile},
 		},
@@ -181,11 +182,8 @@ func TestBuildSyncPlan_OptionalMissingKeepsMapping(t *testing.T) {
 	if err != nil {
 		t.Fatalf("optional missing sources must not fail the plan: %v", err)
 	}
-	if len(plan.Mappings) != 2 {
-		t.Fatalf("expected both mappings kept, got %d", len(plan.Mappings))
-	}
-	if plan.Mappings[0].Type != mappingTypeDir || plan.Mappings[1].Type != mappingTypeFile {
-		t.Errorf("declared types not kept: %q, %q", plan.Mappings[0].Type, plan.Mappings[1].Type)
+	if len(plan.Mappings) != 1 || plan.Mappings[0].Destination != "projects" {
+		t.Fatalf("expected only the present mapping, got %+v", plan.Mappings)
 	}
 }
 
