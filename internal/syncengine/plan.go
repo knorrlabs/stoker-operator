@@ -65,6 +65,13 @@ func (e *Engine) ExecutePlan(plan *SyncPlan) (*SyncResult, error) {
 	stagedFiles := make(map[string]bool)
 
 	for _, m := range plan.Mappings {
+		// A source that no longer exists stages nothing. The caller has already
+		// rejected missing required sources, so this is an optional mapping whose
+		// files were all deleted in git; its destination stays a managed root, so
+		// what it synced before is cleaned up as orphans (#301).
+		if _, err := os.Lstat(m.Source); os.IsNotExist(err) {
+			continue
+		}
 		if m.Type == mappingTypeFile {
 			if err := stageSingleFile(m, plan.StagingDir, excludes, stagedFiles, plan.ApplyTemplate); err != nil {
 				return nil, err

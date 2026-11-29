@@ -106,7 +106,11 @@ func validateResolvedPath(path, label string) error {
 func inferMappingType(absSrc, hintType string) (string, error) {
 	info, err := os.Stat(absSrc)
 	if err != nil {
-		// Source doesn't exist: caller handles required check separately; fall back to dir.
+		// Source doesn't exist: caller handles required check separately. Keep the
+		// declared type so the destination stays managed as that kind of path.
+		if hintType != "" {
+			return hintType, nil
+		}
 		return "dir", nil
 	}
 

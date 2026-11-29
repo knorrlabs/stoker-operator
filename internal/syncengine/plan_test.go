@@ -129,6 +129,50 @@ func TestExecutePlan_OrphanCleanup_ManagedOnly(t *testing.T) {
 	}
 }
 
+// When every file under an optional mapping's source is deleted in git, the
+// directory disappears. The sync must succeed and remove what that mapping
+// synced before, for both dir and file mappings (#301).
+func TestExecutePlan_MissingSourceCleansPreviouslySynced(t *testing.T) {
+	tmp := t.TempDir()
+
+	staging := filepath.Join(tmp, "staging")
+	live := filepath.Join(tmp, "live")
+	present := filepath.Join(tmp, "src", "projects")
+
+	writeTestFile(t, filepath.Join(present, "p", "project.json"), "{}")
+	writeTestFile(t, filepath.Join(live, "projects", "p", "project.json"), "{}")
+	writeTestFile(t, filepath.Join(live, "config", "core", "old.json"), "old")
+	writeTestFile(t, filepath.Join(live, "settings.json"), "old")
+
+	engine := &Engine{}
+	plan := &SyncPlan{
+		Mappings: []ResolvedMapping{
+			{Source: present, Destination: "projects", Type: "dir"},
+			{Source: filepath.Join(tmp, "src", "config"), Destination: "config", Type: "dir"},
+			{Source: filepath.Join(tmp, "src", "settings.json"), Destination: "settings.json", Type: "file"},
+		},
+		StagingDir: staging,
+		LiveDir:    live,
+	}
+
+	result, err := engine.ExecutePlan(plan)
+	if err != nil {
+		t.Fatalf("ExecutePlan: %v", err)
+	}
+
+	for _, gone := range []string{"config/core/old.json", "settings.json"} {
+		if _, err := os.Stat(filepath.Join(live, gone)); !os.IsNotExist(err) {
+			t.Errorf("%s should have been deleted", gone)
+		}
+	}
+	if got := readTestFile(t, filepath.Join(live, "projects", "p", "project.json")); got != "{}" {
+		t.Errorf("projects/p/project.json changed: %q", got)
+	}
+	if result.FilesDeleted != 2 {
+		t.Errorf("expected 2 deleted, got %d", result.FilesDeleted)
+	}
+}
+
 func TestExecutePlan_DryRun(t *testing.T) {
 	tmp := t.TempDir()
 
