@@ -1129,39 +1129,6 @@ var _ = Describe("GatewaySync Controller", func() {
 		})
 	})
 
-	Context("Pod to CR mapping", func() {
-		It("should map annotated pod to GatewaySync reconcile request", func() {
-			r := newReconciler(&fakeGitClient{})
-			pod := &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "test-pod",
-					Namespace: "default",
-					Annotations: map[string]string{
-						stokertypes.AnnotationCRName: "my-gs",
-					},
-				},
-			}
-
-			requests := r.findGatewaySyncForPod(context.Background(), pod)
-			Expect(requests).To(HaveLen(1))
-			Expect(requests[0].NamespacedName.Name).To(Equal("my-gs"))
-			Expect(requests[0].NamespacedName.Namespace).To(Equal("default"))
-		})
-
-		It("should return nil for pods without annotation", func() {
-			r := newReconciler(&fakeGitClient{})
-			pod := &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "unrelated-pod",
-					Namespace: "default",
-				},
-			}
-
-			requests := r.findGatewaySyncForPod(context.Background(), pod)
-			Expect(requests).To(BeNil())
-		})
-	})
-
 	Context("Webhook requests and the ref resolution cache", func() {
 		// A branch keeps its name across pushes, so a webhook for it must reach
 		// ls-remote once even while the cache would otherwise serve the old
@@ -1216,6 +1183,39 @@ var _ = Describe("GatewaySync Controller", func() {
 			_, err = r.resolveRef(context.Background(), second)
 			Expect(err).NotTo(HaveOccurred())
 			Expect(fg.calls).To(Equal(2))
+		})
+	})
+
+	Context("Pod to CR mapping", func() {
+		It("should map annotated pod to GatewaySync reconcile request", func() {
+			r := newReconciler(&fakeGitClient{})
+			pod := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-pod",
+					Namespace: "default",
+					Annotations: map[string]string{
+						stokertypes.AnnotationCRName: "my-gs",
+					},
+				},
+			}
+
+			requests := r.findGatewaySyncForPod(context.Background(), pod)
+			Expect(requests).To(HaveLen(1))
+			Expect(requests[0].NamespacedName.Name).To(Equal("my-gs"))
+			Expect(requests[0].NamespacedName.Namespace).To(Equal("default"))
+		})
+
+		It("should return nil for pods without annotation", func() {
+			r := newReconciler(&fakeGitClient{})
+			pod := &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "unrelated-pod",
+					Namespace: "default",
+				},
+			}
+
+			requests := r.findGatewaySyncForPod(context.Background(), pod)
+			Expect(requests).To(BeNil())
 		})
 	})
 
