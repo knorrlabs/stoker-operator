@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -232,7 +233,9 @@ func copyFileRaw(src, dst string) (bool, error) {
 func computeManagedRoots(mappings []ResolvedMapping) map[string]bool {
 	roots := make(map[string]bool)
 	for _, m := range mappings {
-		roots[filepath.ToSlash(m.Destination)] = true
+		// Clean so "config/" and "config" name the same root: the matchers
+		// below append "/" to the root, which a trailing slash would double (#300).
+		roots[path.Clean(filepath.ToSlash(m.Destination))] = true
 	}
 	return roots
 }

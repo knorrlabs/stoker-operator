@@ -1,6 +1,7 @@
 package syncengine
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -126,6 +127,54 @@ func TestExecutePlan_OrphanCleanup_ManagedOnly(t *testing.T) {
 
 	if result.FilesDeleted != 1 {
 		t.Errorf("expected 1 deleted, got %d", result.FilesDeleted)
+	}
+}
+
+// A destination written with a trailing slash ("config/", as in the quickstart)
+// must clean orphans exactly like "config" (#300).
+func TestExecutePlan_OrphanCleanup_TrailingSlashDestination(t *testing.T) {
+	for _, dryRun := range []bool{false, true} {
+		t.Run(fmt.Sprintf("dryRun=%v", dryRun), func(t *testing.T) {
+			tmp := t.TempDir()
+
+			src := filepath.Join(tmp, "src")
+			staging := filepath.Join(tmp, "staging")
+			live := filepath.Join(tmp, "live")
+
+			writeTestFile(t, filepath.Join(src, "core", "keep.json"), "keep")
+			writeTestFile(t, filepath.Join(live, "config", "core", "keep.json"), "keep")
+			writeTestFile(t, filepath.Join(live, "config", "core", "orphan.json"), "orphan")
+			writeTestFile(t, filepath.Join(live, "unmanaged", "safe.txt"), "safe")
+
+			engine := &Engine{}
+			plan := &SyncPlan{
+				Mappings: []ResolvedMapping{
+					{Source: src, Destination: "config/", Type: "dir"},
+				},
+				StagingDir: staging,
+				LiveDir:    live,
+				DryRun:     dryRun,
+			}
+
+			result, err := engine.ExecutePlan(plan)
+			if err != nil {
+				t.Fatalf("ExecutePlan: %v", err)
+			}
+
+			if result.FilesDeleted != 1 {
+				t.Errorf("expected 1 deleted, got %d", result.FilesDeleted)
+			}
+			_, statErr := os.Stat(filepath.Join(live, "config", "core", "orphan.json"))
+			if dryRun && statErr != nil {
+				t.Error("dry run must not delete orphan.json")
+			}
+			if !dryRun && !os.IsNotExist(statErr) {
+				t.Error("orphan.json should have been deleted")
+			}
+			if got := readTestFile(t, filepath.Join(live, "unmanaged", "safe.txt")); got != "safe" {
+				t.Errorf("expected safe, got %q", got)
+			}
+		})
 	}
 }
 
