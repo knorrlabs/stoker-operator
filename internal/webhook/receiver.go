@@ -115,24 +115,16 @@ func (rv *Receiver) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Check if the ref is already set (idempotent) — return 202 so callers
-	// with successExpression: response.status == 202 don't treat this as an error.
-	if gs.Annotations != nil && gs.Annotations[stokertypes.AnnotationRequestedRef] == ref {
-		webhookReceiverRequestsTotal.WithLabelValues(source, "202").Inc()
-		writeJSON(w, http.StatusAccepted, map[string]any{
-			"accepted": true,
-			"ref":      ref,
-			"message":  "ref already set",
-		})
-		return
-	}
-
-	// Annotate the CR
+	// A repeated ref still annotates the CR: requested-at changes, which
+	// enqueues a reconcile and makes the controller re-resolve the ref. A
+	// branch name stays the same across pushes while its commit moves (#303).
+	// It returns 202 like any other request, so callers with
+	// successExpression: response.status == 202 keep working.
 	if gs.Annotations == nil {
 		gs.Annotations = make(map[string]string)
 	}
 	gs.Annotations[stokertypes.AnnotationRequestedRef] = ref
-	gs.Annotations[stokertypes.AnnotationRequestedAt] = time.Now().UTC().Format(time.RFC3339)
+	gs.Annotations[stokertypes.AnnotationRequestedAt] = time.Now().UTC().Format(time.RFC3339Nano)
 	gs.Annotations[stokertypes.AnnotationRequestedBy] = source
 
 	if err := rv.Client.Update(r.Context(), &gs); err != nil {

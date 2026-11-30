@@ -220,11 +220,13 @@ func TestHandler_AnnotatesCR(t *testing.T) {
 }
 
 func TestHandler_DuplicateRefReturns202(t *testing.T) {
+	const earlier = "2026-01-01T00:00:00Z"
 	cr := testCR()
 	cr.Annotations = map[string]string{
 		stokertypes.AnnotationRequestedRef: testRef,
+		stokertypes.AnnotationRequestedAt:  earlier,
 	}
-	_, mux := newTestReceiver("", cr)
+	rv, mux := newTestReceiver("", cr)
 
 	body := []byte(`{"ref":"v2.0.0"}`)
 	req := httptest.NewRequest("POST", "/webhook/default/my-sync", bytes.NewReader(body))
@@ -235,6 +237,16 @@ func TestHandler_DuplicateRefReturns202(t *testing.T) {
 	// (e.g. Kargo) don't treat an already-current ref as an error.
 	if w.Code != http.StatusAccepted {
 		t.Fatalf("expected 202 for duplicate ref, got %d: %s", w.Code, w.Body.String())
+	}
+
+	// It must still refresh requested-at: a branch keeps its name across pushes,
+	// and the changed annotation is what makes the controller re-resolve (#303).
+	var got stokerv1alpha1.GatewaySync
+	if err := rv.Client.Get(req.Context(), types.NamespacedName{Name: "my-sync", Namespace: "default"}, &got); err != nil {
+		t.Fatalf("failed to get CR: %v", err)
+	}
+	if at := got.Annotations[stokertypes.AnnotationRequestedAt]; at == "" || at == earlier {
+		t.Fatalf("expected requested-at to be refreshed, got %q", at)
 	}
 }
 

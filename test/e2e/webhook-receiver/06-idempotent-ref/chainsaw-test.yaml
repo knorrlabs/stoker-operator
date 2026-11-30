@@ -3,7 +3,7 @@ kind: Test
 metadata:
   name: webhook-idempotent-ref
 spec:
-  description: Verify webhook receiver is idempotent — duplicate ref does not update requested-at
+  description: Verify a duplicate ref is accepted and refreshes requested-at, so a moved branch is re-resolved (#303)
   steps:
     - name: Deploy git server and api-key secret
       try:
@@ -122,7 +122,7 @@ spec:
                 exit 1
               fi
 
-              # Small delay to ensure any update would produce a different timestamp
+              # Small delay so the refreshed timestamp is visibly different
               sleep 2
 
               # Send duplicate webhook with same ref
@@ -136,17 +136,19 @@ spec:
                 -d '{"ref":"v1.0.0"}' \
                 "http://${POD_IP}:9444/webhook/${NAMESPACE}/test-wr"
 
-              # Small delay to let any potential update propagate
+              # Small delay to let the update propagate
               sleep 1
 
-              # Verify requested-at has NOT changed
+              # Verify the duplicate was accepted and refreshed requested-at, so
+              # the controller re-resolves the ref (a branch keeps its name
+              # across pushes while its commit moves).
               SECOND_TS=$(kubectl get gatewaysync test-wr -n $NAMESPACE \
                 -o jsonpath='{.metadata.annotations.stoker\.io/requested-at}')
               echo "Second requested-at: $SECOND_TS"
 
-              if [ "$FIRST_TS" != "$SECOND_TS" ]; then
-                echo "FAIL: requested-at changed from $FIRST_TS to $SECOND_TS"
+              if [ "$FIRST_TS" = "$SECOND_TS" ]; then
+                echo "FAIL: requested-at not refreshed by duplicate ref ($FIRST_TS)"
                 exit 1
               fi
 
-              echo "PASS: requested-at unchanged (idempotent)"
+              echo "PASS: duplicate ref refreshed requested-at"
