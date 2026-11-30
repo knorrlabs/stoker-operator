@@ -99,6 +99,8 @@ func TestExecutePlan_OrphanCleanup_ManagedOnly(t *testing.T) {
 	// Live has an orphan in the managed dir and a file outside managed dirs.
 	writeTestFile(t, filepath.Join(live, "config", "orphan.txt"), "orphan")
 	writeTestFile(t, filepath.Join(live, "unmanaged", "safe.txt"), "safe")
+	// A previous sync wrote both; only the one under a managed root is cleaned.
+	writePriorManifest(t, live, "config/orphan.txt", "unmanaged/safe.txt")
 
 	engine := &Engine{}
 	plan := &SyncPlan{
@@ -145,6 +147,7 @@ func TestExecutePlan_OrphanCleanup_TrailingSlashDestination(t *testing.T) {
 			writeTestFile(t, filepath.Join(live, "config", "core", "keep.json"), "keep")
 			writeTestFile(t, filepath.Join(live, "config", "core", "orphan.json"), "orphan")
 			writeTestFile(t, filepath.Join(live, "unmanaged", "safe.txt"), "safe")
+			writePriorManifest(t, live, "config/core/keep.json", "config/core/orphan.json")
 
 			engine := &Engine{}
 			plan := &SyncPlan{
@@ -189,6 +192,7 @@ func TestExecutePlan_DryRun(t *testing.T) {
 	writeTestFile(t, filepath.Join(src, "changed.txt"), "updated")
 	writeTestFile(t, filepath.Join(live, "config", "changed.txt"), "original")
 	writeTestFile(t, filepath.Join(live, "config", "orphan.txt"), "delete-me")
+	writePriorManifest(t, live, "config/changed.txt", "config/orphan.txt")
 
 	engine := &Engine{}
 	plan := &SyncPlan{
@@ -550,6 +554,9 @@ func TestExecutePlan_OrphanCleanup_NestedManagedRoot(t *testing.T) {
 	// Live gateway still has "Audit" from a prior sync (the orphan).
 	writeTestFile(t, filepath.Join(live, "config", "resources", "dev", "ignition", "audit-profile", "Audit", "config.json"), `{}`)
 	writeTestFile(t, filepath.Join(live, "config", "resources", "dev", "ignition", "audit-profile", "Features", "config.json"), `{}`)
+	writePriorManifest(t, live,
+		"config/resources/dev/ignition/audit-profile/Audit/config.json",
+		"config/resources/dev/ignition/audit-profile/Features/config.json")
 
 	engine := &Engine{}
 	plan := &SyncPlan{
@@ -587,6 +594,7 @@ func TestExecutePlan_DryRun_NestedManagedRoot_DetectsOrphan(t *testing.T) {
 	writeTestFile(t, filepath.Join(src, "keep.json"), `{}`)
 	writeTestFile(t, filepath.Join(live, "config", "resources", "dev", "keep.json"), `{}`)
 	writeTestFile(t, filepath.Join(live, "config", "resources", "dev", "orphan.json"), `{}`)
+	writePriorManifest(t, live, "config/resources/dev/keep.json", "config/resources/dev/orphan.json")
 
 	engine := &Engine{}
 	plan := &SyncPlan{
@@ -611,6 +619,21 @@ func TestExecutePlan_DryRun_NestedManagedRoot_DetectsOrphan(t *testing.T) {
 }
 
 // Helpers
+
+// writePriorManifest records files as written by a previous sync.
+func writePriorManifest(t *testing.T, live string, files ...string) {
+	t.Helper()
+	staged := make(map[string]bool, len(files))
+	for _, f := range files {
+		staged[f] = true
+	}
+	if err := os.MkdirAll(live, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeManifest(live, staged); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func writeTestFile(t *testing.T, path, content string) {
 	t.Helper()

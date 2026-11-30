@@ -70,7 +70,7 @@ flowchart LR
 2. **Clone:** clones the repo to a local emptyDir at `/repo`
 3. **Build plan & stage:** resolves template variables, computes file changes, copies to `/ignition-data/.sync-staging/`
 4. **Merge:** moves staged files to the live `/ignition-data/` directory
-5. **Clean:** removes orphaned files within managed paths only (won't touch unmanaged directories)
+5. **Clean:** deletes files that an earlier sync wrote and that are no longer in Git, within mapped destinations only. The agent records each sync's files in `/ignition-data/.stoker-sync-manifest.json`, so files the gateway writes at runtime are never deleted. The first sync after an upgrade only records the list and deletes nothing.
 6. **Scan:** calls the Ignition REST API (`/scan/projects` and `/scan/config`) so the gateway reloads without restart
 7. **Report:** writes sync results (commit, file counts, errors) to the status ConfigMap
 
