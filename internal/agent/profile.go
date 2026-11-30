@@ -161,10 +161,16 @@ func buildSyncPlan(
 		absSrc := filepath.Join(repoPath, src)
 
 		// Check required flag before type inference (stat happens in both, but keep intent clear).
-		if m.Required {
-			if _, err := os.Stat(absSrc); os.IsNotExist(err) {
+		if _, err := os.Stat(absSrc); os.IsNotExist(err) {
+			if m.Required {
 				return nil, fmt.Errorf("mapping[%d]: required source does not exist: %s", i, src)
 			}
+			// An optional source that is gone (every file under it was deleted in
+			// git) is left out of the plan rather than failing the sync (#301).
+			// Leaving it out also keeps its destination unmanaged, so nothing
+			// there is deleted: orphan cleanup cannot yet tell files this mapping
+			// synced from files the gateway wrote itself (#300).
+			continue
 		}
 
 		// Infer type from filesystem; validate against hint if provided.

@@ -157,6 +157,36 @@ func TestBuildSyncPlan_RequiredMissing(t *testing.T) {
 	}
 }
 
+// An optional mapping whose source is gone from the repo is left out of the
+// plan instead of failing it, and its destination is not managed (#301).
+func TestBuildSyncPlan_OptionalMissingIsSkipped(t *testing.T) {
+	tmp := t.TempDir()
+	repoPath := filepath.Join(tmp, "repo")
+	liveDir := filepath.Join(tmp, "live")
+
+	if err := os.MkdirAll(filepath.Join(repoPath, "projects"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	profile := &stokertypes.ResolvedProfile{
+		Mappings: []stokertypes.ResolvedMapping{
+			{Source: "projects", Destination: "projects", Type: mappingTypeDir},
+			{Source: "gone-dir", Destination: "config", Type: mappingTypeDir},
+			{Source: "gone-file.json", Destination: "settings.json", Type: mappingTypeFile},
+		},
+	}
+
+	ctx := &TemplateContext{GatewayName: "gw", Namespace: "default", Vars: map[string]string{}}
+
+	plan, err := buildSyncPlan(profile, ctx, repoPath, liveDir)
+	if err != nil {
+		t.Fatalf("optional missing sources must not fail the plan: %v", err)
+	}
+	if len(plan.Mappings) != 1 || plan.Mappings[0].Destination != "projects" {
+		t.Fatalf("expected only the present mapping, got %+v", plan.Mappings)
+	}
+}
+
 func TestBuildSyncPlan_ExcludesFromProfile(t *testing.T) {
 	tmp := t.TempDir()
 	repoPath := filepath.Join(tmp, "repo")
