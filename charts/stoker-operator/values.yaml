@@ -6,15 +6,16 @@
 replicaCount: 2
 
 # -- PodDisruptionBudget for the controller. Only meaningful with
-# `replicaCount` >= 2; a PDB over a single replica blocks voluntary node
-# drains without providing any availability benefit.
+# `replicaCount` >= 2. With a single replica, `minAvailable: 1` blocks
+# voluntary node drains and `maxUnavailable: 1` protects nothing.
 podDisruptionBudget:
   # -- Create the PodDisruptionBudget. Keeps a voluntary node drain from taking
   # every controller replica at once, which would empty the webhook Service.
   enabled: true
-  # -- Minimum available replicas. Leave null to use `maxUnavailable`.
+  # -- (int) Minimum available replicas. Used only when `maxUnavailable` is null.
   minAvailable: null
-  # -- Maximum unavailable replicas. Mutually exclusive with `minAvailable`.
+  # -- Maximum unavailable replicas. Takes precedence over `minAvailable`;
+  # set to null to use `minAvailable`.
   maxUnavailable: 1
 
 # -- Controller container image configuration.
@@ -31,6 +32,7 @@ agentImage:
   # -- Image repository for the sync agent sidecar.
   repository: ghcr.io/knorrlabs/stoker-agent
   # -- Image tag. Defaults to the chart's appVersion if empty.
+  # A GatewaySync's `spec.agent.image` overrides both agent image values.
   tag: ""
 
 # -- Credentials for private container registries.
@@ -56,7 +58,8 @@ resources:
     memory: 64Mi
 
 # -- Leader election prevents multiple controller instances from reconciling
-# simultaneously. Disable only for single-replica development setups.
+# simultaneously. Disable only for single-replica development setups, and
+# set `replicaCount: 1` when you do.
 leaderElection:
   # -- Enable leader election for controller manager.
   enabled: true
@@ -111,25 +114,29 @@ prometheusRule:
 # (k8s-sidecar) detects and provisions automatically. This is the standard
 # pattern used by kube-prometheus-stack and does not affect existing dashboards.
 # If your Grafana instance does not use the sidecar, you can import the dashboard
-# JSON manually from charts/stoker-operator/dashboards/stoker-overview.json.
+# JSON manually from charts/stoker-operator/dashboards/stoker-fleet.json and
+# charts/stoker-operator/dashboards/stoker-detail.json.
 grafanaDashboard:
-  # -- Create a ConfigMap containing the Stoker Grafana dashboard.
+  # -- Create a ConfigMap containing the two Stoker Grafana dashboards (fleet and detail).
   # Enable when your Grafana uses the k8s-sidecar for dashboard auto-discovery
   # (default in kube-prometheus-stack).
   enabled: false
   # -- Namespace for the dashboard ConfigMap. Defaults to the release namespace.
   # Set this to your Grafana namespace if the sidecar only watches a specific namespace.
   namespace: ""
-  # -- Additional labels for the dashboard ConfigMap.
-  # Override if your sidecar uses a label other than `grafana_dashboard: "1"`.
+  # -- Additional labels for the dashboard ConfigMap. The `grafana_dashboard: "1"`
+  # label is always set; add another label here if your sidecar selects on it.
   labels: {}
   # -- Annotations for the dashboard ConfigMap.
   annotations: {}
 
-# -- NetworkPolicy restricts ingress to the metrics port. Only allows traffic
-# from namespaces labeled `metrics: enabled`.
+# -- NetworkPolicy for the controller pods. Leave disabled. It allows ingress
+# ONLY to the metrics port, from namespaces labeled `metrics: enabled`, so it
+# also denies API server calls to the injection webhook (9443) and receiver
+# traffic (9444). On CNIs that enforce policy for API server traffic this
+# breaks sidecar injection. See https://github.com/knorrlabs/stoker-operator/issues/310
 networkPolicy:
-  # -- Create a NetworkPolicy for the controller.
+  # -- Create a NetworkPolicy for the controller. Leave false (see above).
   enabled: false
 
 # -- Mutating webhook for sidecar injection. When enabled, pods with annotation
@@ -138,19 +145,21 @@ networkPolicy:
 webhook:
   # -- Enable the MutatingWebhookConfiguration and webhook Service.
   enabled: true
-  # -- Webhook server port on the controller container.
+  # -- Do not change. Container port and Service target port for the injection
+  # webhook; the controller always listens on 9443, so any other value breaks
+  # injection. See https://github.com/knorrlabs/stoker-operator/issues/310
   port: 9443
   # -- How the API server reacts when the webhook is unreachable.
   # `Ignore` (default) fails open: pod creation succeeds without the agent
   # sidecar, so a gateway can start silently unsynced. `Fail` fails closed and
   # is the safer production choice, but a webhook outage then blocks pod
-  # creation for everything the selectors match -- so only set `Fail` together
+  # creation for everything the selectors match. Only set `Fail` together
   # with `replicaCount` >= 2, a PodDisruptionBudget, and an `objectSelector`
   # narrow enough that unrelated workloads are never gated on this webhook.
   failurePolicy: Ignore
   # -- Label selector limiting which pods the webhook is consulted for.
   # Empty (default) means every pod in the selected namespaces. Note this
-  # matches pod LABELS -- the `stoker.io/inject` opt-in is an annotation, so it
+  # matches pod LABELS: the `stoker.io/inject` opt-in is an annotation, so it
   # cannot be used here. Give injected gateways a dedicated label and select on
   # it to make `failurePolicy: Fail` safe. Example:
   #   objectSelector:
@@ -177,7 +186,11 @@ rbac:
 # Requires cert-manager to be installed in the cluster.
 certManager:
   # -- Create a self-signed Issuer and Certificate for webhook TLS.
-  # Requires cert-manager to be installed in the cluster.
+  # Requires cert-manager to be installed in the cluster. Keep true while
+  # webhook.enabled is true: the chart cannot mount your own certificate or
+  # set a caBundle, so with false the API server cannot call the webhook and
+  # pods are admitted without the agent sidecar.
+  # See https://github.com/knorrlabs/stoker-operator/issues/310
   enabled: true
 
 # -- Controller configuration.
@@ -187,15 +200,17 @@ controller:
   # Set to "true" only for local development.
   logDevMode: "false"
 
-# -- Git webhook receiver for push-event-driven sync.
-# Disabled by default — enable when you want push-event-driven syncs.
-# When disabled, the controller does not start the HTTP receiver server.
-# When enabled without HMAC, any network client that can reach the Service
-# can trigger a reconcile. Configure hmac for production use.
+# -- Webhook receiver for event-driven sync. Accepts GitHub release, ArgoCD,
+# Kargo, or generic {"ref": "..."} payloads; GitHub push events are not
+# supported yet (https://github.com/knorrlabs/stoker-operator/issues/309).
+# Disabled by default. When disabled, the controller does not start the HTTP
+# receiver server. When enabled with neither hmac nor token configured, any
+# network client that can reach the Service can trigger a reconcile.
+# Configure hmac or token for production use.
 webhookReceiver:
   # -- Enable the webhook receiver HTTP server and its Service.
   enabled: false
-  # -- Port for the inbound git webhook receiver.
+  # -- Port for the inbound webhook receiver.
   port: 9444
   # -- HMAC secret for validating webhook signatures (X-Hub-Signature-256).
   # Provide either a literal value or a reference to an existing Secret.
@@ -223,7 +238,8 @@ webhookReceiver:
   # -- Ingress for the webhook receiver. Exposes the receiver outside the cluster
   # for push-event-driven syncs from Kargo, GitHub, or other external systems.
   ingress:
-    # -- Create an Ingress resource for the webhook receiver.
+    # -- Create an Ingress resource for the webhook receiver. Has no effect
+    # unless webhookReceiver.enabled is also true.
     enabled: false
     # -- Ingress class name (e.g. "nginx", "traefik", "alb").
     # When empty, the cluster default ingress class is used.
@@ -269,7 +285,6 @@ nodeSelector: {}
 # -- Tolerations for scheduling the controller pod on tainted nodes.
 tolerations: []
 
-# -- Affinity rules for scheduling the controller pod.
 # -- Pod affinity rules. Defaults to soft anti-affinity so the two replicas
 # prefer separate nodes but still schedule on a single-node cluster such as
 # kind. Use `requiredDuringSchedulingIgnoredDuringExecution` on a multi-node

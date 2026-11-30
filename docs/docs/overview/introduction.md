@@ -14,7 +14,9 @@ Managing Ignition gateway configuration across multiple environments is manual a
 
 ## How Stoker solves it
 
-Stoker brings GitOps to Ignition. You commit configuration to a Git repository and create a `GatewaySync` custom resource that describes what to sync and where. Stoker's controller resolves the Git ref, discovers gateway pods by annotation, and injects an agent sidecar that clones the repo and delivers files to each gateway. When the agent finishes syncing, it calls the Ignition scan API so the gateway picks up changes without a restart.
+Stoker brings GitOps to Ignition. You commit configuration to a Git repository and create a `GatewaySync` custom resource that describes what to sync and where. Stoker's controller resolves the Git ref and discovers gateway pods by annotation. A mutating webhook injects an agent sidecar into each gateway pod when the pod is created. The agent clones the repo and delivers files to the gateway. When the agent finishes syncing, it calls the Ignition scan API so the gateway picks up changes without a restart.
+
+Git becomes the source of truth. On every sync, Stoker overwrites edits made in the Designer or the gateway web UI to synced paths, and deletes files it synced earlier that are no longer in Git. Commit your changes to Git instead. See [orphan cleanup](./architecture.md#sync-agent) for what is deleted.
 
 ## Key features
 
@@ -22,8 +24,8 @@ Stoker brings GitOps to Ignition. You commit configuration to a Git repository a
 - **Multi-gateway profiles:** one CR can serve many gateways using template variables (`{{.GatewayName}}`, `{{.Labels.site}}`)
 - **Automatic sidecar injection:** a mutating webhook injects the sync agent with zero manual container config
 - **Webhook-driven sync:** trigger instant syncs from GitHub releases, ArgoCD, Kargo, or any system that can POST JSON
-- **Dry-run mode:** preview file changes in a status ConfigMap before touching the live directory
-- **Designer session awareness:** proceed, wait, or abort when designers are connected
+- **Dry-run mode:** see how many files a sync would add, modify, or delete (in the status ConfigMap) without changing the live directory
+- **Designer session awareness:** proceed, wait, or fail when Designer sessions are open (`designerSessionPolicy`)
 - **No shared storage:** controller and agent communicate entirely via ConfigMaps
 
 ## How it works
@@ -54,5 +56,7 @@ Stoker brings GitOps to Ignition. You commit configuration to a Git repository a
 
 ## Next steps
 
+- [Concepts](./concepts.md): Kubernetes and Stoker terms used in these docs
 - [Architecture](./architecture.md): deep dive into the controller, webhook, and agent
-- [Quickstart](../quickstart.md): get a gateway syncing from Git in 5 steps
+- [Quickstart](../quickstart.md): get a gateway syncing from Git in four steps
+- [Installation](../installation.md): production install options

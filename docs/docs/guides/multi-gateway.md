@@ -6,11 +6,46 @@ description: Route different gateways to different paths in the same repository.
 
 # Multi-Gateway Profiles
 
-When managing multiple Ignition gateways, you typically want each gateway to sync a different subset of the same repository. Stoker provides template variables and named profiles to handle this without duplicating configuration.
+This guide shows how to route each gateway to its own files from one repository. When you manage several Ignition gateways, you usually want each gateway to sync a different subset of the same repository. Stoker provides template variables and named profiles to do this without duplicating configuration.
+
+## Before you begin
+
+- Stoker is installed, and the gateway namespace is labelled `stoker.io/injection=enabled`.
+- Each gateway pod has `stoker.io/inject: "true"` and, if you use `{{.GatewayName}}`, a `stoker.io/gateway-name` annotation.
+- Your repository has a directory per gateway, site or role.
+
+:::note Mapping `config/`
+A `config/` destination is safe to map. Orphan cleanup deletes only files that an earlier sync wrote and that are no longer in Git, so state Ignition writes itself, such as `config/local/` and `config/ignition/tags/valueStore.idb`, is left alone. Files that come from Git are overwritten on every sync. See [Mappings](../reference/gatewaysync-cr.md#mappings) for details.
+:::
+
+## Steps
+
+1. Annotate each gateway pod, for example through the Ignition chart's `podAnnotations`:
+
+   ```yaml
+   podAnnotations:
+     stoker.io/inject: "true"
+     stoker.io/cr-name: my-sync
+     stoker.io/gateway-name: ignition-blue
+     stoker.io/profile: standard
+   ```
+
+2. Write a profile that uses a routing variable, as described in the sections below.
+
+3. Apply the `GatewaySync` CR and recreate the gateway pods so the webhook injects the sidecar.
+
+4. Verify that every gateway synced with the expected profile:
+
+   ```bash
+   kubectl get gs my-sync
+   kubectl get gs my-sync -o jsonpath='{.status.discoveredGateways[*].profile}'
+   ```
+
+   The `GATEWAYS` column shows `N/N synced`, and the second command lists each gateway's profile.
 
 ## Gateway name routing
 
-Use `{{.GatewayName}}` to route each gateway to its own directory based on its identity. The gateway name comes from the `stoker.io/gateway-name` annotation, or falls back to the `app.kubernetes.io/name` label.
+Use `{{.GatewayName}}` to route each gateway to its own directory based on its identity. The gateway name is the value of the `stoker.io/gateway-name` pod annotation. If the annotation is not set, it is the pod name (for example `ignition-0`). Set the annotation on each gateway.
 
 ```yaml
 spec:
@@ -27,7 +62,7 @@ spec:
             type: dir
 ```
 
-A gateway named `ignition-blue` syncs from `services/ignition-blue/`, while `ignition-red` syncs from `services/ignition-red/`: same profile, different files.
+A gateway named `ignition-blue` syncs from `services/ignition-blue/`, while `ignition-red` syncs from `services/ignition-red/`: same profile, different files. If a gateway's directory does not exist, the `required: true` mapping fails the sync. Since the release after v0.8.4, the optional `config/` mapping is then skipped without an error; in v0.8.4 and earlier, it fails the sync.
 
 ## Label-based routing
 
@@ -48,7 +83,7 @@ spec:
             type: dir
 ```
 
-Set the label on the gateway pod (typically via the Helm chart's `podLabels`):
+Set the label on the gateway pod (typically through the Helm chart's `podLabels`):
 
 ```yaml
 # Ignition Helm values
@@ -56,19 +91,19 @@ podLabels:
   site: factory-north
 ```
 
-Now this gateway syncs from `sites/factory-north/`.
+This gateway now syncs from `sites/factory-north/`.
 
 :::warning Label key naming
-`key` in `{{.Labels.key}}` must be a **valid identifier**: letters, digits, and underscores only. **Dashes and dots are not supported** and cause a template parse error at sync time.
+`key` in `{{.Labels.key}}` must be a **valid identifier**: letters, digits, and underscores only. Dashes cause a template parse error, and dots cause a lookup error at sync time.
 
-| | |
+| Expression | Result |
 |---|---|
 | `{{.Labels.site}}` | ✅ |
 | `{{.Labels.factoryZone}}` | ✅ |
 | `{{.Labels.my-label}}` | ❌ parse error |
-| `{{.Labels.app.kubernetes.io}}` | ❌ silently wrong (looks up key `"app"`) |
+| `{{.Labels.app.kubernetes.io}}` | ❌ sync error: `map has no entry for key "app"` |
 
-For K8s system labels like `app.kubernetes.io/name`, use `{{.GatewayName}}` or a `vars` entry instead.
+For labels whose keys contain dots or slashes, such as `app.kubernetes.io/instance`, use `{{index .Labels "app.kubernetes.io/instance"}}`.
 :::
 
 ## Custom variables
@@ -81,7 +116,7 @@ spec:
     profiles:
       standard:
         vars:
-          region: us-east       # valid: letters and dashes not allowed
+          region: us-east       # the value can contain dashes; the key cannot
           tier: production
         mappings:
           - source: "{{.Vars.region}}/{{.Vars.tier}}/projects/"
@@ -90,14 +125,14 @@ spec:
 ```
 
 :::warning Var key naming
-Var keys follow the same identifier constraint as label keys: **letters, digits, and underscores only; no dashes**. The controller rejects CRs with invalid var keys immediately at reconcile time with a `ProfilesValid=False` status condition, so you'll catch errors before they reach sync.
+Var keys follow the same identifier constraint as label keys: **letters, digits, and underscores only; no dashes**. The API server accepts the CR, but the controller sets `ProfilesValid=False` and `Ready=False` and names the bad key in the condition message. Check `kubectl get gs` after you apply.
 
-| | |
+| Key | Result |
 |---|---|
 | `region`, `siteNumber`, `projectName` | ✅ |
-| `my-var`, `site.name` | ❌ rejected at apply time |
+| `my-var`, `site.name` | ❌ `ProfilesValid=False` |
 
-To use a value that contains dashes (e.g. a project name), store it in a var with a valid key:
+To use a value that contains dashes (for example a project name), store it in a var with a valid key:
 ```yaml
 vars:
   projectName: "public-demo"    # stored with valid key; value can contain anything
@@ -107,7 +142,7 @@ Then reference it as `{{.Vars.projectName}}`. To combine it with a replica ordin
 
 ## Multiple named profiles
 
-When gateways need fundamentally different mappings (not just different paths), use separate named profiles:
+When gateways need fundamentally different mappings (not only different paths), use separate named profiles:
 
 ```yaml
 spec:
@@ -131,7 +166,7 @@ spec:
             type: dir
 ```
 
-Assign profiles to gateways via the `stoker.io/profile` pod annotation:
+Assign profiles to gateways with the `stoker.io/profile` pod annotation:
 
 ```yaml
 # Full gateway
@@ -147,9 +182,11 @@ podAnnotations:
   stoker.io/profile: config-only
 ```
 
+The webhook rejects a pod whose `stoker.io/profile` names a profile that does not exist in the CR. A pod without the annotation uses the profile named `default`; if there is none, the gateway reports `Error`. The webhook reads the profile when the pod is created, so to move a gateway to another profile, change the annotation and recreate the pod.
+
 ## Shared config with per-gateway overrides
 
-Combine techniques: use one mapping for shared files and another with template variables for per-gateway files. Mappings are applied top to bottom, so later mappings overlay earlier ones.
+Combine techniques: use one mapping for shared files and another with template variables for per-gateway files. Mappings are staged top to bottom, so a file from a later mapping replaces the same file from an earlier one. Cleanup then runs once against the combined result: a file under `config/` is kept if any mapping supplies it.
 
 ```yaml
 spec:
@@ -180,10 +217,6 @@ Use `spec.sync.defaults` to set baseline values that all profiles inherit. Profi
 spec:
   sync:
     defaults:
-      excludePatterns:
-        - "**/.git/"
-        - "**/.gitkeep"
-        - "**/.resources/**"
       syncPeriod: 30
       designerSessionPolicy: proceed
     profiles:
@@ -192,32 +225,34 @@ spec:
           - source: "services/{{.GatewayName}}/projects/"
             destination: "projects/"
             type: dir
-        # Inherits syncPeriod: 30, excludePatterns, designerSessionPolicy from defaults
+        # Inherits syncPeriod: 30 and excludePatterns from defaults
         designerSessionPolicy: wait  # Override: wait for designers in production
       development:
         mappings:
           - source: "services/{{.GatewayName}}/projects/"
             destination: "projects/"
             type: dir
-        syncPeriod: 10  # Override: faster sync for dev
-        # Inherits excludePatterns and designerSessionPolicy: proceed from defaults
+        syncPeriod: 10  # Override: shorter fallback check for dev
+        # Inherits designerSessionPolicy: proceed from defaults
 ```
+
+Profile `excludePatterns` add to the defaults rather than replace them. Setting `spec.sync.defaults.excludePatterns` replaces the CRD's default list, but the agent always excludes `.git`, `.gitkeep` and `.resources` paths. `syncPeriod` is a fallback check: new commits reach the agent within about 3 seconds regardless.
 
 ## Available template variables
 
 | Variable | Source | Example value |
 |----------|--------|---------------|
-| `{{.GatewayName}}` | `stoker.io/gateway-name` annotation or `app.kubernetes.io/name` label | `ignition-blue` |
+| `{{.GatewayName}}` | `stoker.io/gateway-name` annotation, else the pod name | `ignition-blue` |
 | `{{.PodName}}` | Kubernetes pod name | `my-gateway-0` |
-| `{{.PodOrdinal}}` | StatefulSet replica index: from `apps.kubernetes.io/pod-index` label (K8s 1.27+), falls back to parsing pod name | `0`, `1`, `2` |
+| `{{.PodOrdinal}}` | StatefulSet replica index: from the `apps.kubernetes.io/pod-index` label (K8s 1.27+), with a fallback to a numeric pod-name suffix; usually `0` for other pods | `0`, `1`, `2` |
 | `{{.Labels.key}}` | Any pod label; key must be a valid identifier (no dashes) | `factory-north` |
 | `{{.Vars.key}}` | Profile or defaults `vars` map; key must be a valid identifier (no dashes) | `us-east` |
 | `{{.CRName}}` | GatewaySync CR name | `my-sync` |
 | `{{.Namespace}}` | Pod namespace | `production` |
-| `{{.Ref}}` | Resolved git ref | `main` |
+| `{{.Ref}}` | Ref as written in `spec.git.ref` | `main` |
 | `{{.Commit}}` | Full commit SHA | `4d19160...` |
 
-See the [CRD reference](../reference/gatewaysync-cr.md#template-variables) for the full variable list and identifier naming rules.
+See the [template variables reference](../reference/gatewaysync-cr.md#template-variables) for the full variable list and identifier naming rules.
 
 ## Next steps
 

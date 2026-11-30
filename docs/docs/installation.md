@@ -6,71 +6,94 @@ description: Install the Stoker operator on your Kubernetes cluster.
 
 # Installation
 
+This page covers production installation options for the Stoker operator. For a guided first run that ends with a syncing gateway, use the [Quickstart](./quickstart.md).
+
 ## Prerequisites
 
-- Kubernetes >= 1.28
+- Kubernetes 1.36 or later for Stoker v0.8.3 and later (see [Kubernetes version compatibility](./upgrading.md#kubernetes-version-compatibility)). Native sidecars, which Stoker uses for the agent, need Kubernetes 1.29 or later.
 - [cert-manager](https://cert-manager.io/) (for webhook TLS)
-- Helm 3
+- Helm 3.8 or later (required for OCI charts)
 
 ## Install cert-manager
 
-Stoker's mutating webhook requires TLS certificates managed by cert-manager:
+Stoker's mutating webhook requires TLS certificates managed by cert-manager. Install a cert-manager release that supports your Kubernetes version (see the [cert-manager supported releases](https://cert-manager.io/docs/releases/)). For example, to install the latest release:
 
 ```bash
-kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.17.2/cert-manager.yaml
+kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/download/cert-manager.yaml
 kubectl wait --for=condition=Available deployment --all -n cert-manager --timeout=120s
 ```
 
 ## Install the operator
 
-```bash
-helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
-  -n stoker-system --create-namespace
-```
+1. Install the chart:
 
-Verify:
+   ```bash
+   helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
+     -n stoker-system --create-namespace
+   ```
 
-```bash
-kubectl get pods -n stoker-system
-```
+   To set options at install time, add `--set` flags or `-f values.yaml`. See [Helm Values](./reference/helm-values.md).
 
-You should see a `controller-manager` pod in `Running` state.
+2. Verify the controller pods:
 
-## Enable sidecar injection
+   ```bash
+   kubectl get pods -n stoker-system
+   ```
 
-Sidecar injection is enabled by default in all namespaces (except `kube-system` and `kube-node-lease`). Any pod with annotation `stoker.io/inject: "true"` will receive the agent sidecar; no namespace label is needed.
+   You see two pods named `stoker-stoker-operator-controller-manager-<hash>`, each `1/1` and `Running`. One holds the leader lock; both serve the injection webhook.
 
-For regulated environments that require explicit namespace opt-in (e.g., IEC 62443 zone boundaries), enable the namespace label requirement:
+## Configure sidecar injection
 
-```bash
-helm upgrade stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
-  -n stoker-system --set webhook.namespaceSelector.requireLabel=true
-```
+Sidecar injection is enabled by default in all namespaces except `kube-system` and `kube-node-lease`. Any pod with the annotation `stoker.io/inject: "true"` receives the agent sidecar; no namespace label is needed.
 
-Then label each namespace where injection should be allowed:
+For regulated environments that require explicit namespace opt-in (for example, IEC 62443 zone boundaries), require the namespace label:
 
-```bash
-kubectl label namespace <your-namespace> stoker.io/injection=enabled
-```
+1. Enable the label requirement. Keep your installed chart version and existing values:
+
+   ```bash
+   helm upgrade stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
+     -n stoker-system --version <installed-version> --reuse-values \
+     --set webhook.namespaceSelector.requireLabel=true
+   ```
+
+2. Label each namespace where injection is allowed:
+
+   ```bash
+   kubectl label namespace <your-namespace> stoker.io/injection=enabled
+   ```
+
+### Create the GatewaySync before the gateway pods
+
+Create the GatewaySync in a namespace before you create gateway pods there. The webhook rejects a pod that has `stoker.io/inject: "true"` when:
+
+- The namespace has no GatewaySync.
+- The namespace has more than one GatewaySync and the pod has no `stoker.io/cr-name` annotation.
+- The named GatewaySync does not exist or is paused (`spec.paused: true`).
+- The `stoker.io/profile` annotation names a profile that the GatewaySync does not define.
+
+See [Mutating webhook](./overview/architecture.md#mutating-webhook) for details.
 
 ## Agent RBAC
 
-The agent sidecar needs permission to read GatewaySync CRs and write status ConfigMaps. By default, the controller automatically creates a `RoleBinding` in each namespace where a GatewaySync CR exists, binding the discovered gateway ServiceAccounts to the `stoker-agent` ClusterRole. No manual RBAC setup is needed.
+The agent sidecar needs to read the metadata ConfigMap and its GatewaySync, write the status ConfigMap, read its own pod, and create events. By default, the controller creates a `RoleBinding` named `stoker-agent-<crName>` in each namespace where a GatewaySync exists. It binds the gateway pods' ServiceAccounts to the `stoker-agent` ClusterRole and is deleted with the GatewaySync. No manual RBAC setup is needed.
 
-To manage agent RBAC externally (e.g., in GitOps-managed environments), disable auto-binding:
+To manage agent RBAC externally (for example, in GitOps-managed environments):
 
-```bash
-helm upgrade stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
-  -n stoker-system --set rbac.autoBindAgent.enabled=false
-```
+1. Disable auto-binding:
 
-Then create RoleBindings manually in each namespace:
+   ```bash
+   helm upgrade stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
+     -n stoker-system --version <installed-version> --reuse-values \
+     --set rbac.autoBindAgent.enabled=false
+   ```
 
-```bash
-kubectl create rolebinding stoker-agent -n <your-namespace> \
-  --clusterrole=stoker-agent \
-  --serviceaccount=<your-namespace>:<service-account>
-```
+2. Create a RoleBinding in each namespace where gateways run:
+
+   ```bash
+   kubectl create rolebinding stoker-agent -n <your-namespace> \
+     --clusterrole=stoker-agent \
+     --serviceaccount=<your-namespace>:<service-account>
+   ```
 
 :::tip
 The default service account name for the [Ignition Helm chart](https://charts.ia.io) is `ignition`.
@@ -80,7 +103,7 @@ The default service account name for the [Ignition Helm chart](https://charts.ia
 
 ```bash
 helm upgrade stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
-  -n stoker-system
+  -n stoker-system --version <target-version>
 ```
 
 :::caution CRDs are not updated by `helm upgrade`
@@ -91,13 +114,32 @@ See the [Upgrading guide](./upgrading.md) for the full procedure: the version po
 
 ## Uninstalling
 
-```bash
-helm uninstall stoker -n stoker-system
-kubectl delete namespace stoker-system
-```
+1. Delete every GatewaySync while the controller is still running, so the controller can remove its finalizer and clean up owned resources:
+
+   ```bash
+   kubectl delete gatewaysyncs --all -A
+   ```
+
+2. Uninstall the release:
+
+   ```bash
+   helm uninstall stoker -n stoker-system
+   ```
+
+3. Delete the CRD, which Helm does not remove:
+
+   ```bash
+   kubectl delete crd gatewaysyncs.stoker.io
+   ```
+
+4. Delete the namespace:
+
+   ```bash
+   kubectl delete namespace stoker-system
+   ```
 
 :::caution
-Uninstalling the operator removes the mutating webhook. Existing agent sidecars will continue running but won't receive new metadata ConfigMap updates.
+If you uninstall the operator while GatewaySyncs still exist, their `stoker.io/finalizer` blocks deletion until you remove it by hand. After uninstall, running agents keep their last synced files but receive no new commits, and gateway pods created afterwards start without an agent.
 :::
 
 ## Configuration

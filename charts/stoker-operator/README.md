@@ -8,14 +8,17 @@ Kubernetes operator that syncs Ignition gateway projects from a Git repository
 
 ## Prerequisites
 
-- Kubernetes >= 1.28
-- Helm 3
+- Kubernetes 1.36 or later for Stoker v0.8.3 and later (see the
+  [compatibility matrix](https://knorrlabs.github.io/stoker-operator/upgrading#kubernetes-version-compatibility)).
+  Native sidecars need Kubernetes 1.29 or later.
+- Helm 3.8 or later
 - [cert-manager](https://cert-manager.io/) (when `certManager.enabled=true`)
 
 ## Installation
 
 ```bash
-helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator
+helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
+  -n stoker-system --create-namespace
 ```
 
 See the post-install notes (`helm get notes <release>`) for next steps: creating
@@ -25,9 +28,9 @@ secrets and applying CRs. Agent RBAC is managed automatically by default.
 
 The operator has two components:
 
-- **Controller** — watches GatewaySync CRs, resolves git refs via `ls-remote`,
+- **Controller**: watches GatewaySync CRs, resolves git refs via `ls-remote`,
   and manages metadata ConfigMaps.
-- **Agent sidecar** — injected into gateway pods via MutatingWebhook, clones the
+- **Agent sidecar**: injected into gateway pods via MutatingWebhook, clones the
   repo and syncs files to the Ignition data directory.
 
 Two webhook-like features exist and are configured separately:
@@ -35,7 +38,7 @@ Two webhook-like features exist and are configured separately:
 | Feature | Values key | Description |
 |---------|------------|-------------|
 | Sidecar injection | `webhook.*` | MutatingWebhook that injects the stoker-agent into annotated pods |
-| Push receiver | `webhookReceiver.*` | HTTP endpoint that accepts GitHub/GitLab push events for immediate sync |
+| Push receiver | `webhookReceiver.*` | HTTP endpoint (`POST /webhook/{namespace}/{crName}`) that accepts GitHub release, ArgoCD notification, Kargo promotion, or generic `{"ref": "..."}` payloads for immediate sync. GitHub push events are not supported yet ([#309](https://github.com/knorrlabs/stoker-operator/issues/309)). |
 
 ## Monitoring
 
@@ -49,12 +52,12 @@ Two pre-built dashboards are included in `dashboards/`:
 
 | Dashboard | File | Purpose |
 |-----------|------|---------|
-| **Fleet Overview** | `stoker-fleet.json` | High-level health across all GatewaySync CRs — summary stats, CR status cards, controller performance, agent averages, webhooks |
-| **GatewaySync Detail** | `stoker-detail.json` | Deep dive into a single CR — conditions, per-gateway status table, controller and agent performance, file breakdown, designer sessions |
+| **Fleet Overview** | `stoker-fleet.json` | High-level health across all GatewaySync CRs: summary stats, CR status cards, controller performance, agent averages, webhooks |
+| **GatewaySync Detail** | `stoker-detail.json` | Deep dive into a single CR: conditions, per-gateway status table, controller and agent performance, file breakdown, designer sessions |
 
-The fleet dashboard links to the detail view — click any CR card to drill down.
+The fleet dashboard links to the detail view. Click any CR card to drill down.
 
-**Sidecar auto-discovery (kube-prometheus-stack)** — If your Grafana uses the
+**Sidecar auto-discovery (kube-prometheus-stack).** If your Grafana uses the
 [k8s-sidecar](https://github.com/kiwigrid/k8s-sidecar) (the default in
 kube-prometheus-stack), enable the dashboard ConfigMap:
 
@@ -64,11 +67,11 @@ grafanaDashboard:
 ```
 
 The sidecar detects the labeled ConfigMap and provisions both dashboards
-automatically. This is additive — it does not modify or remove any existing
+automatically. This is additive: it does not modify or remove any existing
 dashboards. If the sidecar watches a specific namespace rather than all
 namespaces, set `grafanaDashboard.namespace` to your Grafana namespace.
 
-**Manual import** — For Grafana instances without the sidecar (standalone,
+**Manual import.** For Grafana instances without the sidecar (standalone,
 Docker, Grafana Cloud), copy the JSON files and import them via
 **Dashboards > New > Import** in the Grafana UI. Both dashboards use a
 `$datasource` template variable so they work with any Prometheus data source.
@@ -84,37 +87,37 @@ Kubernetes: `>= 1.28.0`
 | affinity | object | `{"podAntiAffinity":{"preferredDuringSchedulingIgnoredDuringExecution":[{"podAffinityTerm":{"labelSelector":{"matchLabels":{"app.kubernetes.io/name":"stoker-operator"}},"topologyKey":"kubernetes.io/hostname"},"weight":100}]}}` | Pod affinity rules. Defaults to soft anti-affinity so the two replicas prefer separate nodes but still schedule on a single-node cluster such as kind. Use `requiredDuringSchedulingIgnoredDuringExecution` on a multi-node cluster where you want the spread guaranteed. |
 | agentImage | object | `{"repository":"ghcr.io/knorrlabs/stoker-agent","tag":""}` | Agent sidecar image injected into gateway pods by the webhook. |
 | agentImage.repository | string | `"ghcr.io/knorrlabs/stoker-agent"` | Image repository for the sync agent sidecar. |
-| agentImage.tag | string | `""` | Image tag. Defaults to the chart's appVersion if empty. |
+| agentImage.tag | string | `""` | Image tag. Defaults to the chart's appVersion if empty. A GatewaySync's `spec.agent.image` overrides both agent image values. |
 | certManager | object | `{"enabled":true}` | cert-manager integration for webhook TLS certificates. Requires cert-manager to be installed in the cluster. |
-| certManager.enabled | bool | `true` | Create a self-signed Issuer and Certificate for webhook TLS. Requires cert-manager to be installed in the cluster. |
+| certManager.enabled | bool | `true` | Create a self-signed Issuer and Certificate for webhook TLS. Requires cert-manager to be installed in the cluster. Keep true while webhook.enabled is true: the chart cannot mount your own certificate or set a caBundle, so with false the API server cannot call the webhook and pods are admitted without the agent sidecar. See https://github.com/knorrlabs/stoker-operator/issues/310 |
 | controller | object | `{"logDevMode":"false"}` | Controller configuration. |
 | controller.logDevMode | string | `"false"` | Enable zap Development mode for the controller logger. Development mode disables V-level filtering and uses console-friendly output. Set to "true" only for local development. |
 | fullnameOverride | string | `""` | Override the full release name used in resource names. |
-| grafanaDashboard | object | `{"annotations":{},"enabled":false,"labels":{},"namespace":""}` | Grafana dashboard provisioning via sidecar auto-discovery. Creates a ConfigMap labeled `grafana_dashboard: "1"` that the Grafana sidecar (k8s-sidecar) detects and provisions automatically. This is the standard pattern used by kube-prometheus-stack and does not affect existing dashboards. If your Grafana instance does not use the sidecar, you can import the dashboard JSON manually from charts/stoker-operator/dashboards/stoker-overview.json. |
+| grafanaDashboard | object | `{"annotations":{},"enabled":false,"labels":{},"namespace":""}` | Grafana dashboard provisioning via sidecar auto-discovery. Creates a ConfigMap labeled `grafana_dashboard: "1"` that the Grafana sidecar (k8s-sidecar) detects and provisions automatically. This is the standard pattern used by kube-prometheus-stack and does not affect existing dashboards. If your Grafana instance does not use the sidecar, you can import the dashboard JSON manually from charts/stoker-operator/dashboards/stoker-fleet.json and charts/stoker-operator/dashboards/stoker-detail.json. |
 | grafanaDashboard.annotations | object | `{}` | Annotations for the dashboard ConfigMap. |
-| grafanaDashboard.enabled | bool | `false` | Create a ConfigMap containing the Stoker Grafana dashboard. Enable when your Grafana uses the k8s-sidecar for dashboard auto-discovery (default in kube-prometheus-stack). |
-| grafanaDashboard.labels | object | `{}` | Additional labels for the dashboard ConfigMap. Override if your sidecar uses a label other than `grafana_dashboard: "1"`. |
+| grafanaDashboard.enabled | bool | `false` | Create a ConfigMap containing the two Stoker Grafana dashboards (fleet and detail). Enable when your Grafana uses the k8s-sidecar for dashboard auto-discovery (default in kube-prometheus-stack). |
+| grafanaDashboard.labels | object | `{}` | Additional labels for the dashboard ConfigMap. The `grafana_dashboard: "1"` label is always set; add another label here if your sidecar selects on it. |
 | grafanaDashboard.namespace | string | `""` | Namespace for the dashboard ConfigMap. Defaults to the release namespace. Set this to your Grafana namespace if the sidecar only watches a specific namespace. |
 | image | object | `{"pullPolicy":"IfNotPresent","repository":"ghcr.io/knorrlabs/stoker-operator","tag":""}` | Controller container image configuration. |
 | image.pullPolicy | string | `"IfNotPresent"` | Image pull policy (Always, IfNotPresent, Never). |
 | image.repository | string | `"ghcr.io/knorrlabs/stoker-operator"` | Image repository for the controller manager. |
 | image.tag | string | `""` | Image tag. Defaults to the chart's appVersion if empty. |
 | imagePullSecrets | list | `[]` | Credentials for private container registries. Example:   imagePullSecrets:     - name: my-registry-secret |
-| leaderElection | object | `{"enabled":true}` | Leader election prevents multiple controller instances from reconciling simultaneously. Disable only for single-replica development setups. |
+| leaderElection | object | `{"enabled":true}` | Leader election prevents multiple controller instances from reconciling simultaneously. Disable only for single-replica development setups, and set `replicaCount: 1` when you do. |
 | leaderElection.enabled | bool | `true` | Enable leader election for controller manager. |
 | metrics | object | `{"enabled":true,"service":{"port":8443,"type":"ClusterIP"}}` | Metrics endpoint configuration. The controller exposes Prometheus metrics over HTTPS on the metrics service port. |
 | metrics.enabled | bool | `true` | Enable the metrics Service. |
 | metrics.service.port | int | `8443` | Port the metrics service listens on. |
 | metrics.service.type | string | `"ClusterIP"` | Service type for the metrics endpoint. |
 | nameOverride | string | `""` | Override the chart name used in resource names. |
-| networkPolicy | object | `{"enabled":false}` | NetworkPolicy restricts ingress to the metrics port. Only allows traffic from namespaces labeled `metrics: enabled`. |
-| networkPolicy.enabled | bool | `false` | Create a NetworkPolicy for the controller. |
+| networkPolicy | object | `{"enabled":false}` | NetworkPolicy for the controller pods. Leave disabled. It allows ingress ONLY to the metrics port, from namespaces labeled `metrics: enabled`, so it also denies API server calls to the injection webhook (9443) and receiver traffic (9444). On CNIs that enforce policy for API server traffic this breaks sidecar injection. See https://github.com/knorrlabs/stoker-operator/issues/310 |
+| networkPolicy.enabled | bool | `false` | Create a NetworkPolicy for the controller. Leave false (see above). |
 | nodeSelector | object | `{}` | Node selector labels for scheduling the controller pod. Example:   nodeSelector:     kubernetes.io/os: linux |
 | podAnnotations | object | `{}` | Additional annotations to add to the controller pod. |
-| podDisruptionBudget | object | `{"enabled":true,"maxUnavailable":1,"minAvailable":null}` | PodDisruptionBudget for the controller. Only meaningful with `replicaCount` >= 2; a PDB over a single replica blocks voluntary node drains without providing any availability benefit. |
+| podDisruptionBudget | object | `{"enabled":true,"maxUnavailable":1,"minAvailable":null}` | PodDisruptionBudget for the controller. Only meaningful with `replicaCount` >= 2. With a single replica, `minAvailable: 1` blocks voluntary node drains and `maxUnavailable: 1` protects nothing. |
 | podDisruptionBudget.enabled | bool | `true` | Create the PodDisruptionBudget. Keeps a voluntary node drain from taking every controller replica at once, which would empty the webhook Service. |
-| podDisruptionBudget.maxUnavailable | int | `1` | Maximum unavailable replicas. Mutually exclusive with `minAvailable`. |
-| podDisruptionBudget.minAvailable | string | `nil` | Minimum available replicas. Leave null to use `maxUnavailable`. |
+| podDisruptionBudget.maxUnavailable | int | `1` | Maximum unavailable replicas. Takes precedence over `minAvailable`; set to null to use `minAvailable`. |
+| podDisruptionBudget.minAvailable | int | `nil` | Minimum available replicas. Used only when `maxUnavailable` is null. |
 | podLabels | object | `{}` | Additional labels to add to the controller pod. |
 | podMonitor | object | `{"enabled":false,"interval":"","labels":{},"scrapeTimeout":""}` | PodMonitor for scraping agent sidecar metrics across all namespaces. Requires the prometheus-operator CRDs to be installed in the cluster. |
 | podMonitor.enabled | bool | `false` | Create a PodMonitor resource for agent sidecars. |
@@ -138,11 +141,11 @@ Kubernetes: `>= 1.28.0`
 | tolerations | list | `[]` | Tolerations for scheduling the controller pod on tainted nodes. |
 | webhook | object | `{"enabled":true,"failurePolicy":"Ignore","namespaceSelector":{"requireLabel":false},"objectSelector":{},"port":9443}` | Mutating webhook for sidecar injection. When enabled, pods with annotation `stoker.io/inject: "true"` get the stoker-agent sidecar injected automatically. By default, injection works in all namespaces except kube-system and kube-node-lease. |
 | webhook.enabled | bool | `true` | Enable the MutatingWebhookConfiguration and webhook Service. |
-| webhook.failurePolicy | string | `"Ignore"` | How the API server reacts when the webhook is unreachable. `Ignore` (default) fails open: pod creation succeeds without the agent sidecar, so a gateway can start silently unsynced. `Fail` fails closed and is the safer production choice, but a webhook outage then blocks pod creation for everything the selectors match -- so only set `Fail` together with `replicaCount` >= 2, a PodDisruptionBudget, and an `objectSelector` narrow enough that unrelated workloads are never gated on this webhook. |
+| webhook.failurePolicy | string | `"Ignore"` | How the API server reacts when the webhook is unreachable. `Ignore` (default) fails open: pod creation succeeds without the agent sidecar, so a gateway can start silently unsynced. `Fail` fails closed and is the safer production choice, but a webhook outage then blocks pod creation for everything the selectors match. Only set `Fail` together with `replicaCount` >= 2, a PodDisruptionBudget, and an `objectSelector` narrow enough that unrelated workloads are never gated on this webhook. |
 | webhook.namespaceSelector.requireLabel | bool | `false` | Require the stoker.io/injection=enabled label on namespaces for sidecar injection. When false (default), the webhook intercepts pod creates in all namespaces except kube-system and kube-node-lease. Enable for regulated environments that require explicit namespace opt-in. |
-| webhook.objectSelector | object | `{}` | Label selector limiting which pods the webhook is consulted for. Empty (default) means every pod in the selected namespaces. Note this matches pod LABELS -- the `stoker.io/inject` opt-in is an annotation, so it cannot be used here. Give injected gateways a dedicated label and select on it to make `failurePolicy: Fail` safe. Example:   objectSelector:     matchLabels:       stoker.io/managed: "true" |
-| webhook.port | int | `9443` | Webhook server port on the controller container. |
-| webhookReceiver | object | `{"enabled":false,"hmac":{"secret":"","secretRef":{"key":"webhook-secret","name":""}},"ingress":{"annotations":{},"enabled":false,"hosts":[],"ingressClassName":"","tls":[]},"port":9444,"token":{"secret":"","secretRef":{"key":"webhook-token","name":""}}}` | Git webhook receiver for push-event-driven sync. Disabled by default — enable when you want push-event-driven syncs. When disabled, the controller does not start the HTTP receiver server. When enabled without HMAC, any network client that can reach the Service can trigger a reconcile. Configure hmac for production use. |
+| webhook.objectSelector | object | `{}` | Label selector limiting which pods the webhook is consulted for. Empty (default) means every pod in the selected namespaces. Note this matches pod LABELS: the `stoker.io/inject` opt-in is an annotation, so it cannot be used here. Give injected gateways a dedicated label and select on it to make `failurePolicy: Fail` safe. Example:   objectSelector:     matchLabels:       stoker.io/managed: "true" |
+| webhook.port | int | `9443` | Do not change. Container port and Service target port for the injection webhook; the controller always listens on 9443, so any other value breaks injection. See https://github.com/knorrlabs/stoker-operator/issues/310 |
+| webhookReceiver | object | `{"enabled":false,"hmac":{"secret":"","secretRef":{"key":"webhook-secret","name":""}},"ingress":{"annotations":{},"enabled":false,"hosts":[],"ingressClassName":"","tls":[]},"port":9444,"token":{"secret":"","secretRef":{"key":"webhook-token","name":""}}}` | Webhook receiver for event-driven sync. Accepts GitHub release, ArgoCD, Kargo, or generic {"ref": "..."} payloads; GitHub push events are not supported yet (https://github.com/knorrlabs/stoker-operator/issues/309). Disabled by default. When disabled, the controller does not start the HTTP receiver server. When enabled with neither hmac nor token configured, any network client that can reach the Service can trigger a reconcile. Configure hmac or token for production use. |
 | webhookReceiver.enabled | bool | `false` | Enable the webhook receiver HTTP server and its Service. |
 | webhookReceiver.hmac | object | `{"secret":"","secretRef":{"key":"webhook-secret","name":""}}` | HMAC secret for validating webhook signatures (X-Hub-Signature-256). Provide either a literal value or a reference to an existing Secret. |
 | webhookReceiver.hmac.secret | string | `""` | HMAC secret value. Ignored if secretRef is set. |
@@ -151,11 +154,11 @@ Kubernetes: `>= 1.28.0`
 | webhookReceiver.hmac.secretRef.name | string | `""` | Name of the Secret. |
 | webhookReceiver.ingress | object | `{"annotations":{},"enabled":false,"hosts":[],"ingressClassName":"","tls":[]}` | Ingress for the webhook receiver. Exposes the receiver outside the cluster for push-event-driven syncs from Kargo, GitHub, or other external systems. |
 | webhookReceiver.ingress.annotations | object | `{}` | Annotations for the Ingress resource. Use to configure your ingress controller or attach a cert-manager certificate. Example (AWS ALB internal):   kubernetes.io/ingress.class: alb   alb.ingress.kubernetes.io/scheme: internal   alb.ingress.kubernetes.io/group.name: my-group   alb.ingress.kubernetes.io/target-type: ip Example (nginx + cert-manager):   cert-manager.io/cluster-issuer: letsencrypt-prod   nginx.ingress.kubernetes.io/ssl-redirect: "true" |
-| webhookReceiver.ingress.enabled | bool | `false` | Create an Ingress resource for the webhook receiver. |
+| webhookReceiver.ingress.enabled | bool | `false` | Create an Ingress resource for the webhook receiver. Has no effect unless webhookReceiver.enabled is also true. |
 | webhookReceiver.ingress.hosts | list | `[]` | Hosts and paths to expose. At least one host is required when enabled. Example:   - host: stoker.example.com     paths:       - path: /webhook         pathType: Prefix |
 | webhookReceiver.ingress.ingressClassName | string | `""` | Ingress class name (e.g. "nginx", "traefik", "alb"). When empty, the cluster default ingress class is used. |
 | webhookReceiver.ingress.tls | list | `[]` | TLS configuration. Omit to rely on ingress controller defaults or cert-manager annotations. Example:   - secretName: stoker-webhook-tls     hosts:       - stoker.example.com |
-| webhookReceiver.port | int | `9444` | Port for the inbound git webhook receiver. |
+| webhookReceiver.port | int | `9444` | Port for the inbound webhook receiver. |
 | webhookReceiver.token | object | `{"secret":"","secretRef":{"key":"webhook-token","name":""}}` | Static bearer token for authenticating webhook requests. Kargo and other callers that cannot compute HMAC signatures should use this. If both token and hmac are configured, either method can authorize a request. |
 | webhookReceiver.token.secret | string | `""` | Bearer token value. Ignored if secretRef is set. |
 | webhookReceiver.token.secretRef | object | `{"key":"webhook-token","name":""}` | Reference to an existing Secret containing the bearer token. |

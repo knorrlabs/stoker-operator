@@ -9,46 +9,50 @@ import TabItem from '@theme/TabItem';
 
 # Git Authentication
 
-Stoker supports three authentication methods for private Git repositories. Public repositories need no auth configuration; just set `spec.git.repo` and `spec.git.ref`.
+Stoker supports three authentication methods for private Git repositories. Public repositories need no auth configuration: set `spec.git.repo` and `spec.git.ref`.
+
+The controller reads the credential Secret to resolve the ref with `ls-remote`, and the agent sidecar uses a mounted copy to clone. Create every Secret in the same namespace as the GatewaySync.
 
 <Tabs>
 <TabItem value="token" label="Token" default>
 
 ## Token authentication
 
-Use a personal access token (classic or fine-grained) for HTTPS repositories. This is the simplest method for GitHub, GitLab, and Bitbucket.
+Use a personal access token (classic or fine-grained) for HTTPS repositories.
 
-Create a secret containing the token:
+Stoker sends the token as the password with the fixed username `x-access-token`. GitHub accepts this. Before you rely on a token with another Git host, check that the host accepts an arbitrary username with a token.
 
-```bash
-kubectl create secret generic git-token -n <namespace> \
-  --from-literal=token=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
-```
+1. Create a Secret containing the token:
 
-Reference it in the GatewaySync CR:
+   ```bash
+   kubectl create secret generic git-token -n <namespace> \
+     --from-literal=token=ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+   ```
 
-```yaml
-apiVersion: stoker.io/v1alpha1
-kind: GatewaySync
-metadata:
-  name: my-sync
-  namespace: my-namespace
-spec:
-  git:
-    repo: "https://github.com/org/private-repo.git"
-    ref: "main"
-    auth:
-      token:
-        secretRef:
-          name: git-token
-          key: token
-  # ... gateway, sync config
-```
+2. Reference it in the GatewaySync CR:
 
-**When to use:** Quick setup, CI-generated tokens, or when SSH is blocked by network policy.
+   ```yaml
+   apiVersion: stoker.io/v1alpha1
+   kind: GatewaySync
+   metadata:
+     name: my-sync
+     namespace: my-namespace
+   spec:
+     git:
+       repo: "https://github.com/org/private-repo.git"
+       ref: "main"
+       auth:
+         token:
+           secretRef:
+             name: git-token
+             key: token
+     # ... gateway, sync config
+   ```
+
+**When to use:** quick setup, CI-generated tokens, or when SSH is blocked by network policy.
 
 :::tip Fine-grained tokens
-GitHub fine-grained tokens let you scope access to a single repository with read-only permissions. This is the recommended approach for production.
+GitHub fine-grained tokens let you scope access to a single repository with read-only permissions. Use them in production.
 :::
 
 </TabItem>
@@ -56,71 +60,90 @@ GitHub fine-grained tokens let you scope access to a single repository with read
 
 ## SSH key authentication
 
-Use an SSH key for repositories accessed via `git@` URLs.
+Use an SSH key for repositories accessed through `git@` URLs.
 
-Generate a deploy key:
+1. Generate a deploy key:
 
-```bash
-ssh-keygen -t ed25519 -f stoker-deploy-key -N "" -C "stoker"
-```
+   ```bash
+   ssh-keygen -t ed25519 -f stoker-deploy-key -N "" -C "stoker"
+   ```
 
-Add the public key (`stoker-deploy-key.pub`) as a read-only deploy key in your repository settings.
+   The key must not have a passphrase: Stoker cannot decrypt passphrase-protected keys. The `-N ""` flag creates an unencrypted key, so restrict who can read the Secret.
 
-Create a secret from the private key:
+2. Add the public key (`stoker-deploy-key.pub`) as a read-only deploy key in your repository settings.
 
-```bash
-kubectl create secret generic ssh-key -n <namespace> \
-  --from-file=id_ed25519=stoker-deploy-key
-```
+3. Create a Secret from the private key:
 
-Reference it in the GatewaySync CR:
+   ```bash
+   kubectl create secret generic ssh-key -n <namespace> \
+     --from-file=id_ed25519=stoker-deploy-key
+   ```
 
-```yaml
-apiVersion: stoker.io/v1alpha1
-kind: GatewaySync
-metadata:
-  name: my-sync
-  namespace: my-namespace
-spec:
-  git:
-    repo: "git@github.com:org/private-repo.git"
-    ref: "main"
-    auth:
-      sshKey:
-        secretRef:
-          name: ssh-key
-          key: id_ed25519
-  # ... gateway, sync config
-```
+4. Create a `known_hosts` Secret as described in [Verify the SSH host key](#verify-the-ssh-host-key-recommended).
 
-**When to use:** Organizations that prefer SSH-based access or need deploy keys scoped to individual repositories.
+5. Reference both Secrets in the GatewaySync CR:
 
-### SSH host key verification
+   ```yaml
+   apiVersion: stoker.io/v1alpha1
+   kind: GatewaySync
+   metadata:
+     name: my-sync
+     namespace: my-namespace
+   spec:
+     git:
+       repo: "git@github.com:org/private-repo.git"
+       ref: "main"
+       auth:
+         sshKey:
+           secretRef:
+             name: ssh-key
+             key: id_ed25519
+           knownHosts:
+             secretRef:
+               name: ssh-known-hosts
+               key: known_hosts
+     # ... gateway, sync config
+   ```
 
-By default, SSH connections skip host key verification (`InsecureIgnoreHostKey`). The controller flags this with a `SSHHostKeyVerification=False` warning condition. To enable strict verification, provide a `known_hosts` Secret:
+**When to use:** organizations that prefer SSH-based access or need deploy keys scoped to individual repositories.
 
-```bash
-# Scan the git host and create a Secret
-ssh-keyscan github.com > known_hosts
-kubectl create secret generic ssh-known-hosts -n <namespace> \
-  --from-file=known_hosts=known_hosts
-```
+### Verify the SSH host key (recommended)
 
-Then reference it in the CR:
+Without `knownHosts`, both the controller and the agent accept any host key. Anyone who can intercept traffic to your Git host can then serve your gateways arbitrary configuration. The controller reports this with the condition `SSHHostKeyVerification=False` (reason `HostKeyVerificationDisabled`). Always set `knownHosts` in production.
 
-```yaml
-auth:
-  sshKey:
-    secretRef:
-      name: ssh-key
-      key: id_ed25519
-    knownHosts:
-      secretRef:
-        name: ssh-known-hosts
-        key: known_hosts
-```
+1. Fetch the host keys:
 
-When `knownHosts` is configured, the condition changes to `SSHHostKeyVerification=True` and both the controller and agent use strict host key checking. If the git server's key doesn't match the `known_hosts` data, the connection is rejected.
+   ```bash
+   ssh-keyscan -t ed25519,ecdsa,rsa github.com > known_hosts
+   ```
+
+2. Print the fingerprints and compare them with the ones your Git host publishes (for GitHub, the "GitHub's SSH key fingerprints" page in the GitHub docs):
+
+   ```bash
+   ssh-keygen -lf known_hosts
+   ```
+
+   `ssh-keyscan` does not authenticate the host. If you skip this comparison, you trust whatever server answered the scan.
+
+3. Create the Secret:
+
+   ```bash
+   kubectl create secret generic ssh-known-hosts -n <namespace> \
+     --from-file=known_hosts=known_hosts
+   ```
+
+4. Reference it under `spec.git.auth.sshKey.knownHosts`, as in the example above.
+
+5. Confirm that verification is on:
+
+   ```bash
+   kubectl get gs my-sync -n <namespace> \
+     -o jsonpath='{.status.conditions[?(@.type=="SSHHostKeyVerification")].status}'
+   ```
+
+   The command prints `True`. Both the controller and the agent now use strict host key checking, and they reject a connection when the server's key does not match the `known_hosts` data.
+
+For a Git server on a non-standard port, the `known_hosts` entry must use the form `[git.example.com]:2222`.
 
 :::tip GitHub Enterprise
 For GitHub Enterprise Server, scan your enterprise host: `ssh-keyscan github.example.com > known_hosts`.
@@ -135,51 +158,69 @@ Use a GitHub App for fine-grained, organization-wide access without personal tok
 
 ### Setup
 
-1. [Create a GitHub App](https://docs.github.com/en/apps/creating-github-apps) with **Contents: Read** permission
-2. Install the app on the repository (or organization)
-3. Note the **App ID** and **Installation ID** from the app settings
-4. Generate a private key and download the PEM file
+1. [Create a GitHub App](https://docs.github.com/en/apps/creating-github-apps) with **Contents: Read** permission.
+2. Install the app on the repository (or organization).
+3. Note the **App ID** from the app's settings page. The **Installation ID** is the number at the end of the installation's URL (`.../settings/installations/<installation-id>`).
+4. Generate a private key and download the PEM file. Stoker accepts both PKCS#1 (`BEGIN RSA PRIVATE KEY`, the format GitHub downloads) and PKCS#8 RSA keys.
+5. Create a Secret from the PEM key:
 
-Create a secret from the PEM key:
+   ```bash
+   kubectl create secret generic github-app-key -n <namespace> \
+     --from-file=private-key.pem=your-app-key.pem
+   ```
 
-```bash
-kubectl create secret generic github-app-key -n <namespace> \
-  --from-file=private-key.pem=your-app-key.pem
-```
+6. Reference it in the GatewaySync CR:
 
-Reference it in the GatewaySync CR:
+   ```yaml
+   apiVersion: stoker.io/v1alpha1
+   kind: GatewaySync
+   metadata:
+     name: my-sync
+     namespace: my-namespace
+   spec:
+     git:
+       repo: "https://github.com/org/private-repo.git"
+       ref: "main"
+       auth:
+         githubApp:
+           appId: 12345
+           installationId: 67890
+           privateKeySecretRef:
+             name: github-app-key
+             key: private-key.pem
+           # apiBaseURL: "https://github.example.com/api/v3"  # GitHub Enterprise only
+     # ... gateway, sync config
+   ```
 
-```yaml
-apiVersion: stoker.io/v1alpha1
-kind: GatewaySync
-metadata:
-  name: my-sync
-  namespace: my-namespace
-spec:
-  git:
-    repo: "https://github.com/org/private-repo.git"
-    ref: "main"
-    auth:
-      githubApp:
-        appId: 12345
-        installationId: 67890
-        privateKeySecretRef:
-          name: github-app-key
-          key: private-key.pem
-        # apiBaseURL: "https://github.example.com/api/v3"  # GitHub Enterprise only
-  # ... gateway, sync config
-```
+**How it works:** the controller exchanges the PEM private key for a short-lived installation access token (1-hour expiry) through the GitHub API. It caches the token per App and installation, and refreshes it 5 minutes before it expires, even when polling is disabled. The controller writes the token to a controller-managed Secret, `stoker-github-token-{crName}`, which the agent mounts at `/etc/stoker/git-token/token` to authenticate clone and fetch.
 
-**How it works:** The controller exchanges the PEM private key for a short-lived installation access token (1-hour expiry) via the GitHub API, caches it with a 5-minute pre-expiry refresh, and writes it to a controller-managed Secret (`stoker-github-token-{crName}`). The agent mounts this Secret to authenticate git operations. The PEM key never leaves the controller namespace; agent pods do not mount the PEM secret.
+The PEM Secret stays in the GatewaySync's namespace and only the controller reads it. Agent pods never mount it, and the agent's RBAC grants no access to Secrets. Restrict `get` on Secrets in that namespace: anyone who can read the PEM can mint tokens for every repository the installation can reach.
 
-**When to use:** Organizations managing many repos, where individual tokens are impractical or against policy. App tokens auto-rotate and provide audit trails.
+**When to use:** organizations managing many repos, where individual tokens are impractical or against policy. App tokens rotate automatically and provide audit trails.
 
 :::tip GitHub Enterprise Server
-Set `apiBaseURL` to your GitHub Enterprise API endpoint (e.g., `https://github.example.com/api/v3`). Defaults to `https://api.github.com` when omitted.
+Set `apiBaseURL` to your GitHub Enterprise API endpoint (for example, `https://github.example.com/api/v3`). It defaults to `https://api.github.com` when omitted.
 :::
 
 </TabItem>
 </Tabs>
+
+## Verify authentication
+
+Check the CR's conditions:
+
+```bash
+kubectl get gs my-sync -n <namespace> \
+  -o jsonpath='{range .status.conditions[*]}{.type}={.status} {.message}{"\n"}{end}'
+```
+
+`RefResolved=True` means the controller authenticated and resolved the ref. If it is `False`, the message names the Secret, key, or remote error.
+
+For GitHub App auth, also confirm that the controller created the token Secret:
+
+```bash
+kubectl get secret stoker-github-token-my-sync -n <namespace>
+```
 
 ## Auth method comparison
 

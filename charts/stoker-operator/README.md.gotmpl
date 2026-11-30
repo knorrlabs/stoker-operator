@@ -10,14 +10,17 @@
 
 ## Prerequisites
 
-- Kubernetes >= 1.28
-- Helm 3
+- Kubernetes 1.36 or later for Stoker v0.8.3 and later (see the
+  [compatibility matrix](https://knorrlabs.github.io/stoker-operator/upgrading#kubernetes-version-compatibility)).
+  Native sidecars need Kubernetes 1.29 or later.
+- Helm 3.8 or later
 - [cert-manager](https://cert-manager.io/) (when `certManager.enabled=true`)
 
 ## Installation
 
 ```bash
-helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator
+helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
+  -n stoker-system --create-namespace
 ```
 
 See the post-install notes (`helm get notes <release>`) for next steps: creating
@@ -27,9 +30,9 @@ secrets and applying CRs. Agent RBAC is managed automatically by default.
 
 The operator has two components:
 
-- **Controller** — watches GatewaySync CRs, resolves git refs via `ls-remote`,
+- **Controller**: watches GatewaySync CRs, resolves git refs via `ls-remote`,
   and manages metadata ConfigMaps.
-- **Agent sidecar** — injected into gateway pods via MutatingWebhook, clones the
+- **Agent sidecar**: injected into gateway pods via MutatingWebhook, clones the
   repo and syncs files to the Ignition data directory.
 
 Two webhook-like features exist and are configured separately:
@@ -37,7 +40,7 @@ Two webhook-like features exist and are configured separately:
 | Feature | Values key | Description |
 |---------|------------|-------------|
 | Sidecar injection | `webhook.*` | MutatingWebhook that injects the stoker-agent into annotated pods |
-| Push receiver | `webhookReceiver.*` | HTTP endpoint that accepts GitHub/GitLab push events for immediate sync |
+| Push receiver | `webhookReceiver.*` | HTTP endpoint (`POST /webhook/{namespace}/{crName}`) that accepts GitHub release, ArgoCD notification, Kargo promotion, or generic `{"ref": "..."}` payloads for immediate sync. GitHub push events are not supported yet ([#309](https://github.com/knorrlabs/stoker-operator/issues/309)). |
 
 ## Monitoring
 
@@ -51,12 +54,12 @@ Two pre-built dashboards are included in `dashboards/`:
 
 | Dashboard | File | Purpose |
 |-----------|------|---------|
-| **Fleet Overview** | `stoker-fleet.json` | High-level health across all GatewaySync CRs — summary stats, CR status cards, controller performance, agent averages, webhooks |
-| **GatewaySync Detail** | `stoker-detail.json` | Deep dive into a single CR — conditions, per-gateway status table, controller and agent performance, file breakdown, designer sessions |
+| **Fleet Overview** | `stoker-fleet.json` | High-level health across all GatewaySync CRs: summary stats, CR status cards, controller performance, agent averages, webhooks |
+| **GatewaySync Detail** | `stoker-detail.json` | Deep dive into a single CR: conditions, per-gateway status table, controller and agent performance, file breakdown, designer sessions |
 
-The fleet dashboard links to the detail view — click any CR card to drill down.
+The fleet dashboard links to the detail view. Click any CR card to drill down.
 
-**Sidecar auto-discovery (kube-prometheus-stack)** — If your Grafana uses the
+**Sidecar auto-discovery (kube-prometheus-stack).** If your Grafana uses the
 [k8s-sidecar](https://github.com/kiwigrid/k8s-sidecar) (the default in
 kube-prometheus-stack), enable the dashboard ConfigMap:
 
@@ -66,11 +69,11 @@ grafanaDashboard:
 ```
 
 The sidecar detects the labeled ConfigMap and provisions both dashboards
-automatically. This is additive — it does not modify or remove any existing
+automatically. This is additive: it does not modify or remove any existing
 dashboards. If the sidecar watches a specific namespace rather than all
 namespaces, set `grafanaDashboard.namespace` to your Grafana namespace.
 
-**Manual import** — For Grafana instances without the sidecar (standalone,
+**Manual import.** For Grafana instances without the sidecar (standalone,
 Docker, Grafana Cloud), copy the JSON files and import them via
 **Dashboards > New > Import** in the Grafana UI. Both dashboards use a
 `$datasource` template variable so they work with any Prometheus data source.

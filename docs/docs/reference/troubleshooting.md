@@ -190,7 +190,7 @@ Consecutive failures back off exponentially: 30s, 60s, 120s, 240s, then a 5-minu
 
 **Cause:** SSH key authentication is configured without `knownHosts`, so Stoker accepts any host key. An attacker on the network path can impersonate the git server (a man-in-the-middle attack).
 
-**Fix:** add a `knownHosts` Secret. See [SSH host key verification](../guides/git-authentication.md#ssh-host-key-verification).
+**Fix:** add a `knownHosts` Secret. See [SSH host key verification](../guides/git-authentication.md#verify-the-ssh-host-key-recommended).
 
 ### STATUS shows "Profiles invalid"
 
@@ -285,25 +285,6 @@ kubectl get cm stoker-status-<crName> -n <ns> -o json | jq '.data | map_values(f
 | `connection refused` | Wrong `spec.gateway.port`, a TLS mismatch with `spec.gateway.tls`, or the gateway isn't up yet. |
 
 **Fix:** correct the port, TLS setting or API key, then wait for the next retry.
-
-### Gateway lost local state after a sync
-
-**Symptom:** after a sync, Ignition loses runtime state such as tag values, or files under `config/local/` disappear.
-
-**Cause:** after each sync the agent deletes every file under a mapping's destination that isn't in Git. This orphan cleanup also deletes state Ignition writes itself, such as `config/local/`, `config/resources/local/` and `config/ignition/tags/valueStore.idb`. Cleanup skips paths that match `excludePatterns` and `**/.resources/**`.
-
-A destination with a trailing slash, such as `"config/"`, is currently not cleaned because of a [known issue (#300)](https://github.com/knorrlabs/stoker-operator/issues/300). Don't rely on this: the fix will make those destinations subject to cleanup.
-
-**Confirm:** the `filesChanged` count in the status ConfigMap rises without a matching change in Git, and the files are gone from the gateway's data directory.
-
-**Fix:** add the runtime paths to the profile's `excludePatterns`. Patterns are relative to the gateway data directory:
-
-```yaml
-excludePatterns:
-  - "config/local/**"
-  - "config/resources/local/**"
-  - "config/ignition/tags/valueStore.idb"
-```
 
 ## Sync errors
 

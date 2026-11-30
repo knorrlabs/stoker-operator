@@ -6,27 +6,37 @@ description: Apply targeted JSON field updates at sync time without modifying so
 
 # JSON Patches
 
-JSON patches let the agent update specific fields in JSON files at staging time, without modifying source files in git. Use them when per-gateway values (database hosts, system names, port numbers) need to differ and you want surgical control over exactly which fields change, rather than treating an entire file as a Go template.
+Use patches to change a few JSON fields per gateway without adding placeholders to the source file. The agent updates the fields in the staged copy at sync time, for example database hosts, system names or port numbers, and never modifies the source files in Git.
+
+## Before you begin
+
+- A `GatewaySync` CR with a working profile, and at least one gateway pod with the `stoker-agent` sidecar.
+- The JSON files you want to patch committed to Git as valid JSON.
+- The `stoker.io/gateway-name` annotation set on each gateway pod if you use `{{.GatewayName}}`. Without it, `{{.GatewayName}}` is the pod name.
 
 ## How it works
 
 Add a `patches` block to any mapping. Each patch specifies:
-- **`file`:** which file(s) to patch, expressed as a path relative to the mapping's destination (supports doublestar globs). For file mappings, `file` can be omitted and defaults to the mapped file itself.
-- **`set`:** a map of [sjson-style dot-notation paths](https://github.com/tidwall/sjson#path-syntax) to values. Values may contain Go template syntax (the same variables available in `template: true`).
+- **`file`:** which file or files to patch, as a path relative to the mapping's destination (supports doublestar globs). For file mappings, you can omit `file`; the patch then targets the mapped file itself. If the pattern matches no staged file, the patch does nothing and no error is reported, so check the spelling. `*` does not cross directories (`*.json` matches only top-level files); use `**/*.json` for nested files.
+- **`set`:** a map of [sjson-style dot-notation paths](https://github.com/tidwall/sjson#path-syntax) to values. Values can contain Go template syntax (the same variables available in `template: true`).
 
-The agent copies files from git into staging, then applies patches in-place before writing to `/ignition-data/`. Source files in git are never modified.
+The agent copies files from Git into staging, then applies patches in place before writing to `/ignition-data/`.
+
+:::warning
+Patches change only the staged copy, but the mapping still manages its whole destination. After every sync, the agent deletes files under the destination that are not in Git, including resources the gateway or the Designer created. Prefer `type: file` mappings for single files such as `system-properties/config.json`. See [Mappings](../reference/gatewaysync-cr.md#mappings) for the deletion scope and how to protect paths with `excludePatterns`.
+:::
 
 ## When to use patches vs `template: true`
 
-| Use case | Best tool |
-|----------|-----------|
+| Use case | Use |
+|----------|-----|
 | Override a few specific JSON field values per gateway | **`patches`** |
 | Files authored with `{{...}}` syntax intentionally | **`template: true`** |
 | Non-JSON text files with variable placeholders | **`template: true`** |
 | Updating database hosts, system names, ports in JSON | **`patches`** |
-| Files mix binary and text (images alongside JSON) | **`patches`** on JSON only |
+| Directory contains binary files and JSON files to change | **`patches`** on the JSON files only |
 
-`patches` only works on valid JSON files and will error on anything else, including files that fail JSON parsing. `template: true` works on any text file but requires `{{...}}` syntax to already be in the source.
+`patches` works only on valid JSON. If a matched file is not valid JSON, the whole sync fails before anything is written to the gateway. `template: true` works on any text file but needs `{{...}}` syntax in the source.
 
 ## Patch value type inference
 
@@ -39,14 +49,15 @@ Patch values are resolved as Go templates first, then type-inferred before being
 | `"\"quoted string\""` | string | `"quoted string"` |
 | `"my-gateway"` | string (fallback) | `"my-gateway"` |
 | `"null"` | null | `null` |
+| `"{\"a\":1}"`, `"[1,2]"` | object / array | `{"a":1}`, `[1,2]` |
 
-This means you can set boolean flags, numeric ports, and string values without quoting: just write the value you want.
+You can set boolean flags, numeric ports and string values without extra quoting: write the value you want. To store a value that looks like a number or boolean as a string, quote it: `port: "\"5432\""` gives `"5432"`. Integers larger than 2^53 lose precision; quote them.
 
 ## Examples
 
-### Directory mapping: patch a specific file
+### File mapping: patch the mapped file itself
 
-Sync a config directory and update the `systemName` field in one JSON file:
+When the mapping targets a single file, omit `file` and the patch applies to that file. This is the recommended way to set the system name:
 
 ```yaml
 spec:
@@ -54,34 +65,37 @@ spec:
     profiles:
       default:
         mappings:
-          - source: "config/resources/ignition/core"
-            destination: "config/resources/ignition/core"
+          - source: "config/system-properties/config.json"
+            destination: "config/resources/core/ignition/system-properties/config.json"
+            type: file
             patches:
-              - file: "system-properties/config.json"
-                set:
+              - set:
                   systemName: "{{ .GatewayName }}"
 ```
 
-The source directory `config/resources/ignition/core` is copied as-is from git. After staging, the agent opens `config/resources/ignition/core/system-properties/config.json` and sets `systemName` to the gateway's resolved name.
+The agent copies `config/system-properties/config.json` from Git, sets `systemName` to the gateway's `stoker.io/gateway-name` annotation (or the pod name if the annotation is not set), and writes the result to `config/resources/core/ignition/system-properties/config.json`. Because this is a file mapping, the agent manages only that one file.
 
-All other files in the directory are unmodified.
+:::note
+For file mappings, `file` defaults to the base name of the mapped file when omitted. If you specify `file`, it is matched against the mapped file's base name (globs are supported).
+:::
 
-### File mapping: patch the mapped file itself
+### Directory mapping: patch a specific file
 
-When the mapping targets a single file, omit `file` and the patch applies to that file:
+In a directory mapping, `file` selects files relative to the destination:
 
 ```yaml
 mappings:
-  - source: "config/versions/.versions.json"
-    destination: "config/versions/.versions.json"
+  # Illustrative directory: replace with the resource directory on your gateway.
+  - source: "shared/connections"
+    destination: "config/resources/core/example-module/connections"
+    type: dir
     patches:
-      - set:
-          gatewayVersion: "{{ .Vars.gatewayVersion }}"
+      - file: "plant-db/config.json"
+        set:
+          connection.host: "{{ .Vars.dbHost }}"
 ```
 
-:::note
-For file mappings, `file` defaults to the base name of the mapped file when omitted. If you specify `file`, it must match the base filename exactly (globs are supported but anchored to the file's parent directory).
-:::
+All other files in the directory are copied unchanged.
 
 ### Glob: patch multiple files in a directory
 
@@ -89,16 +103,17 @@ Use a doublestar glob to patch all matching files in a directory mapping:
 
 ```yaml
 mappings:
-  - source: "config/db-connections"
-    destination: "config/db-connections"
+  - source: "shared/connections"
+    destination: "config/resources/core/example-module/connections"
+    type: dir
     patches:
-      - file: "*.json"
+      - file: "*/config.json"
         set:
           host: "{{ .Vars.dbHost }}"
           port: "{{ .Vars.dbPort }}"
 ```
 
-Every `.json` file in `config/db-connections/` gets its `host` and `port` fields updated. Non-JSON files (or files in subdirectories not matched by the glob) are untouched.
+Every `config.json` one level below the destination gets its `host` and `port` fields updated. Files the glob does not match are untouched.
 
 ### Multiple patches on one mapping
 
@@ -106,21 +121,19 @@ A single mapping can carry multiple patch blocks, each targeting different files
 
 ```yaml
 mappings:
-  - source: "config/resources/ignition/core"
-    destination: "config/resources/ignition/core"
+  - source: "shared/connections"
+    destination: "config/resources/core/example-module/connections"
+    type: dir
     patches:
-      - file: "system-properties/config.json"
+      - file: "plant-db/config.json"
         set:
-          systemName: "{{ .GatewayName }}"
-          httpPort: "{{ .Vars.gatewayPort }}"
-      - file: "redundancy/config.json"
-        set:
-          masterHostname: "{{ .Vars.masterHost }}"
-          backupHostname: "{{ .Vars.backupHost }}"
-      - file: "historian-providers/*.json"
+          connection.host: "{{ .Vars.plantDbHost }}"
+      - file: "history-db/config.json"
         set:
           connection.host: "{{ .Vars.historyDbHost }}"
 ```
+
+The agent applies the entries in one `set` in no fixed order, so do not set a parent path and its child path in the same patch. If a later mapping writes the same destination file, it replaces the earlier mapping's patched copy, because patches run per mapping during staging.
 
 ### Patches with `vars`
 
@@ -136,21 +149,24 @@ spec:
     profiles:
       default:
         mappings:
-          - source: "config/db-connections"
-            destination: "config/db-connections"
+          - source: "shared/connections"
+            destination: "config/resources/core/example-module/connections"
+            type: dir
             patches:
-              - file: "*.json"
+              - file: "*/config.json"
                 set:
                   host: "{{ .Vars.dbHost }}"
                   port: "{{ .Vars.dbPort }}"
 ```
 
-Profile-level `vars` override default `vars` per-key, so you can have a development namespace with different DB hosts while sharing the same profile structure.
+Profile-level `vars` override default `vars` per key, so a development profile can use different database hosts while sharing the same mapping structure.
 
-## Type inference
+## Mapping `type`
 
 :::note
-The `type` field in a mapping is optional. When omitted, the agent calls `os.Stat` on the source path at sync time to determine whether it is a file or directory. If you specify `type`, it is validated against the filesystem; a mismatch produces an error. If the source path does not exist and `required: false`, the agent falls back to `"dir"` and skips the mapping silently.
+The `type` field in a mapping is optional. When omitted, the agent checks the source path at sync time to determine whether it is a file or directory. If you specify `type`, the agent validates it against the repository; a mismatch fails the sync.
+
+Since the release after v0.8.4, if the source does not exist and `required` is `false`, the agent leaves the mapping out of that sync and does not apply its patches. With `required: true`, the sync fails. In v0.8.4 and earlier, a missing optional source fails the sync.
 :::
 
 ## sjson path syntax
@@ -164,22 +180,34 @@ Paths follow [tidwall/sjson](https://github.com/tidwall/sjson#path-syntax) dot-n
 | `networkInterfaces.0.address` | Array element by index |
 | `tags.-1` | Append to array |
 
-Paths are case-sensitive. Keys containing `.` or special characters must be escaped. See the sjson docs for details.
+Paths are case-sensitive. Escape a `.` that is part of a key with a backslash: `connection\.name` unquoted in YAML, or `"connection\\.name"` in YAML double quotes. See the sjson docs for other special characters.
 
 ## Patches and `template: true` together
 
-`patches` and `template: true` can be set on the same mapping. When both are enabled, `template: true` rendering runs first (resolving `{{...}}` in file contents), then patches are applied. This lets you combine authored template syntax with surgical field overrides on the same files.
+You can set `patches` and `template: true` on the same mapping. When both are enabled, `template: true` rendering runs first (resolving `{{...}}` in file contents), then patches are applied. This lets you combine authored template syntax with targeted field overrides on the same files.
 
 ```yaml
 mappings:
-  - source: "config/system-properties"
-    destination: "config/resources/local/ignition/system-properties"
-    template: true      # resolves {{.GatewayName}} etc. in all text files
+  - source: "config/system-properties/config.json"
+    destination: "config/resources/core/ignition/system-properties/config.json"
+    type: file
+    template: true      # resolves {{.GatewayName}} etc. in the file
     patches:
-      - file: "config.json"
-        set:
+      - set:
           httpPort: "{{ .Vars.gatewayPort }}"   # also override the port
 ```
+
+## Verify the result
+
+After you apply the CR, check that the gateway synced and that the field has the expected value:
+
+```bash
+kubectl get gs <name>
+kubectl exec <pod> -c stoker-agent -- \
+  cat /ignition-data/config/resources/core/ignition/system-properties/config.json
+```
+
+The `READY` column shows `True`, and the patched fields hold the resolved values. If the gateway shows `Error`, check the agent logs for the messages below.
 
 ## Error messages
 
@@ -189,7 +217,7 @@ mappings:
 | `invalid patch file pattern "<pattern>"` | Malformed doublestar glob | Fix the glob syntax in the `file` field |
 | `sjson.Set "<path>": ...` | sjson path error | Check path syntax against the sjson docs |
 | `resolving patch value for path "<path>"` | Template error in a `set` value | Check `{{...}}` syntax and that referenced vars exist |
-| `type mismatch: spec says "dir" but <path> is a file` | Explicit `type` field doesn't match filesystem | Remove `type` to let it be inferred, or fix the value |
+| `type mismatch: spec says "dir" but <path> is a file` | Explicit `type` field doesn't match the repository | Remove `type` to let it be inferred, or fix the value |
 
 ## Full example
 
@@ -220,28 +248,29 @@ spec:
         dbHost: "postgres.prod.svc.cluster.local"
         dbPort: "5432"
         gatewayPort: "8088"
-      excludePatterns:
-        - "**/.git/"
-        - "**/.gitkeep"
-        - "**/.resources/**"
-        - "**/.uuid"
     profiles:
       site:
         mappings:
-          # Core config: patch system name and DB connections in-place
-          - source: "config/resources/ignition/core"
-            destination: "config/resources/ignition/core"
+          # System name: single file, so only this file is managed
+          - source: "config/system-properties/config.json"
+            destination: "config/resources/core/ignition/system-properties/config.json"
+            type: file
             patches:
-              - file: "system-properties/config.json"
-                set:
+              - set:
                   systemName: "{{ .GatewayName }}"
                   httpPort: "{{ .Vars.gatewayPort }}"
-              - file: "db-connections/*.json"
+
+          # Connections: illustrative path, replace with your gateway's resource directory
+          - source: "shared/connections"
+            destination: "config/resources/core/example-module/connections"
+            type: dir
+            patches:
+              - file: "*/config.json"
                 set:
                   connection.host: "{{ .Vars.dbHost }}"
                   connection.port: "{{ .Vars.dbPort }}"
 
-          # Projects: sync as-is, no templating needed
+          # Projects: synced as-is; projects not in Git are deleted from the gateway
           - source: "projects"
             destination: "projects"
             required: true
