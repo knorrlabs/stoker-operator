@@ -14,10 +14,10 @@ These annotations are set on gateway pods, typically via `podAnnotations` in the
 
 | Annotation | Value | Required | Description |
 |------------|-------|----------|-------------|
-| `stoker.io/inject` | `"true"` | Yes | Triggers sidecar injection by the mutating webhook |
-| `stoker.io/cr-name` | string | No | Name of the GatewaySync CR to sync from. Auto-derived if exactly one CR exists in the namespace. |
-| `stoker.io/profile` | string | No | Sync profile name from `spec.sync.profiles`. Falls back to the `default` profile if unset. |
-| `stoker.io/gateway-name` | string | No | Override gateway identity. Defaults to the pod's `app.kubernetes.io/name` label. |
+| `stoker.io/inject` | `"true"` | Yes | Triggers sidecar injection by the mutating webhook. The value must be exactly `true`, in lowercase; any other value is ignored. The webhook reads it only when the pod is created, so adding it to a running pod has no effect. |
+| `stoker.io/cr-name` | string | No | Name of the GatewaySync CR to sync from. If unset and exactly one CR exists in the namespace, the webhook uses that CR and writes this annotation onto the pod. If none or several exist, the webhook rejects the pod. |
+| `stoker.io/profile` | string | No | Sync profile name from `spec.sync.profiles`. If it names a profile that doesn't exist, the webhook rejects the pod. If unset, the agent uses the profile named `default`, and the sync fails if there is none. |
+| `stoker.io/gateway-name` | string | No | Gateway identity. The agent uses it for `{{.GatewayName}}` in templates and as its key in the status ConfigMap. If unset, the agent uses the **pod name** (for example `ignition-gateway-0`). Only `status.discoveredGateways[].name` falls back to the `app.kubernetes.io/name` label, then the pod name. Set this annotation whenever a profile uses `{{.GatewayName}}`. |
 
 **Example:**
 
@@ -29,58 +29,59 @@ podAnnotations:
 ```
 
 :::tip
-Use `--set-string` (not `--set`) when passing annotation values through Helm to avoid boolean coercion (e.g., `"true"` becoming `true`).
+Use `--set-string`, not `--set`, when you pass annotation values through Helm, so `"true"` stays a string instead of becoming a boolean:
+
+```bash
+helm upgrade --install ignition inductiveautomation/ignition \
+  --set-string 'podAnnotations.stoker\.io/inject=true'
+```
 :::
 
 ## Namespace labels
 
 | Label | Value | Description |
 |-------|-------|-------------|
-| `stoker.io/injection` | `enabled` | Optional: only needed when `webhook.namespaceSelector.requireLabel=true`. Marks the namespace for sidecar injection. |
+| `stoker.io/injection` | `enabled` | Marks the namespace for sidecar injection. Required only when `webhook.namespaceSelector.requireLabel` is `true`. |
 
 ```bash
 kubectl label namespace my-namespace stoker.io/injection=enabled
 ```
 
-By default, the webhook intercepts pod creates in all namespaces except `kube-system` and `kube-node-lease`. The namespace label is only required when `webhook.namespaceSelector.requireLabel` is set to `true` in the Helm values.
+With the default Helm values, the webhook intercepts pod creation in every namespace except `kube-system` and `kube-node-lease`, and no namespace label is needed.
 
 ## CR annotations (set by webhook receiver)
 
-These annotations are set automatically on GatewaySync CRs by the webhook receiver. Users should not set them manually.
+The webhook receiver sets these annotations on GatewaySync CRs. Don't set them yourself.
 
 | Annotation | Value | Description |
 |------------|-------|-------------|
 | `stoker.io/requested-ref` | string | Git ref requested by the last webhook payload. Acts as a fast-path override of `spec.git.ref`: the controller uses this value immediately without waiting for ArgoCD to sync. Automatically cleared once `spec.git.ref` catches up (with `v`-prefix normalization). |
-| `stoker.io/requested-at` | RFC 3339 timestamp | When the webhook request was received. Refreshed on every request, including one that repeats the current ref, so the controller re-resolves a branch whose commit has moved. |
+| `stoker.io/requested-at` | RFC 3339 timestamp in UTC with nanoseconds, for example `2026-11-30T14:05:09.123456789Z` | When the webhook request was received. Since the release after v0.8.4, it is refreshed on every request, including one that repeats the current ref, so the controller re-resolves a branch whose commit has moved. In v0.8.4 and earlier, a request that repeats the current ref doesn't re-resolve the branch. |
 | `stoker.io/requested-by` | `"github"`, `"argocd"`, `"kargo"`, or `"generic"` | Source format detected from the payload |
 
-These annotations trigger an immediate reconciliation via the controller's predicate filter. The `requested-ref` annotation is self-cleaning: once `spec.git.ref` is updated (typically by ArgoCD syncing the values change), the controller removes the annotation so it doesn't permanently override the spec. Leaving it in place would pin the controller to a stale ref if a future webhook never fires. The comparison strips a leading `v` from both sides so a git tag like `v2.2.3` matches a `spec.git.ref` value of `2.2.3`.
+These annotations trigger an immediate reconciliation via the controller's predicate filter. The `requested-ref` annotation is self-cleaning: once `spec.git.ref` is updated (typically by ArgoCD syncing the values change), the controller removes the annotation so it doesn't permanently override the spec. Leaving it in place would pin the controller to a stale ref if a future webhook never fires. The comparison strips a leading `v` from both sides so a git tag like `v2.2.3` matches a `spec.git.ref` value of `2.2.3`. Only `requested-ref` is removed; `requested-at` and `requested-by` stay as a record of the last request.
 
-## Pod labels (set by webhook)
+## Pod labels and annotations (set by the webhook)
 
-These labels are added to gateway pods by the mutating webhook at injection time. They are not annotations and should not be set manually.
+The mutating webhook adds these to gateway pods at injection time. Don't set them yourself.
 
-| Label | Value | Description |
-|-------|-------|-------------|
-| `stoker.io/agent` | `"true"` | Added to every pod that receives a stoker-agent sidecar. The PodMonitor uses this label as its pod selector for metrics scraping. Labels are indexed by Kubernetes; annotations are not, which is why discovery uses a label rather than an annotation. |
-
-## Internal annotations (set by webhook)
-
-| Annotation | Value | Description |
-|------------|-------|-------------|
-| `stoker.io/injected` | `"true"` | Set by the mutating webhook after successful sidecar injection. Used for tracking; do not set manually. |
+| Key | Type | Value | Description |
+|-----|------|-------|-------------|
+| `stoker.io/agent` | Label | `"true"` | Added to every pod that receives a `stoker-agent` sidecar. The PodMonitor selects pods for metrics scraping with this label, because label selectors can't match annotations. |
+| `stoker.io/injected` | Annotation | `"true"` | Records a successful sidecar injection. |
 
 ## Annotations and labels on owned resources
 
 | Key | Type | Value | Set on | Description |
 |-----|------|-------|--------|-------------|
-| `stoker.io/cr-name` | Label | CR name | ConfigMaps, Secrets | Identifies the parent GatewaySync CR that owns this resource |
-| `stoker.io/gatewaysync` | Label | CR name | RoleBindings | Set on auto-created agent RoleBindings. Value is the GatewaySync CR name that triggered the binding. |
+| `stoker.io/cr-name` | Label | CR name | ConfigMaps, Secrets | Identifies the parent GatewaySync CR |
+| `app.kubernetes.io/managed-by` | Label | `stoker-controller` or `stoker-agent` | ConfigMaps, Secrets | `stoker-controller` on the metadata ConfigMap and the GitHub App token Secret; `stoker-agent` on the status ConfigMap |
+| `stoker.io/gatewaysync` | Label | CR name | RoleBindings | Set on the auto-created agent RoleBinding `stoker-agent-<crName>`. The value is the GatewaySync CR that the binding serves. |
 | `stoker.io/secret-type` | Annotation | `"github-app-token"` | Secrets | Marks controller-managed Secrets with their purpose |
 
 ## Agent image resolution order
 
 The agent sidecar image is resolved using a two-tier fallback:
 
-1. CR field `spec.agent.image` (highest priority)
+1. CR field `spec.agent.image` (highest priority). If `repository` is set without `tag`, the tag defaults to `latest`.
 2. Environment variable `DEFAULT_AGENT_IMAGE` (set by Helm chart)

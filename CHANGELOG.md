@@ -6,6 +6,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 > **Upgrading?** See the [Upgrading guide](https://knorrlabs.github.io/stoker-operator/upgrading) for the version policy, Kubernetes compatibility matrix, the CRD-on-`helm upgrade` caveat, and GitOps / ArgoCD specifics.
 
+## [Unreleased]
+
+Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, and orphan cleanup no longer deletes files that Ignition writes itself. No CRD or chart changes.
+
+### Fixed
+
+- **Orphan cleanup deletes only files Stoker synced.** Cleanup used to delete every file under a mapping's destination that was not in Git, including state Ignition writes itself, such as `config/local/`, `config/resources/local/` and `config/ignition/tags/valueStore.idb`. A destination that ended in `/` was not cleaned at all. The agent now records each sync's files in `.stoker-sync-manifest.json` in the gateway data directory, and deletes a file only if the previous sync wrote it and it is no longer in Git. Dry-run uses the same rule. The first sync after upgrading records the list and deletes nothing, so delete files removed from Git before the upgrade by hand once (#300, #304)
+- **An optional mapping whose source is gone is skipped.** If every file under a non-`required` mapping's `source` is deleted from git, the agent now leaves that mapping out of the plan instead of failing with `lstat ...: no such file or directory`. Nothing under its destination is deleted, so files it synced earlier stay on the gateway until you remove them. A `required: true` mapping still fails the sync (#305, fixes #301)
+- **Gateway status no longer lags up to 60 seconds.** The controller now reconciles when an agent writes its `stoker-status-{crName}` ConfigMap, so `AllGatewaysSynced`, `Ready` and the gateway metrics update as soon as a sync finishes instead of on the next periodic requeue (#306, fixes #302)
+- **A webhook that repeats a branch name re-resolves the branch.** The webhook receiver now refreshes `stoker.io/requested-at` on every request, including one that repeats the current ref, and the controller skips its ref-resolution cache once for each new `requested-at`. A webhook for a branch that moved now reaches the new commit immediately. Previously a repeated ref returned "ref already set" without touching the CR, and the move waited for the next poll (#307, fixes #303)
+
+### Changed
+
+- `stoker.io/requested-at` is now written as RFC 3339 with nanoseconds (for example `2026-11-29T17:53:44.123456789Z`), so two requests in the same second are distinguishable (#307)
+- A repeated ref still returns `202 Accepted`, but the response no longer includes `"message": "ref already set"`. Callers that check only the status code are unaffected (#307)
+
+### Dependencies
+
+- Kubernetes libraries v0.37.2 (`api`, `apimachinery`, `client-go`) and controller-runtime v0.25.3 (#237)
+- Release images build with the Go 1.27 image (#234)
+- go-git v5.19.3 (#253), `cel-go` v0.30.0 (indirect, #254), `prometheus/client_golang` v1.25.0 (#262), `doublestar` v4.10.7 (#248, #298, #299), `tidwall/sjson` v1.2.11 (#296, #297)
+- Ginkgo v2.34.0 (#241), Gomega v1.44.0 (#247), golangci-lint v2.15.0 (#250)
+- Documentation site dependencies (#293), trusted GitHub Actions (#294), lock file maintenance (#295, #308)
+
+### Infrastructure
+
+- Release images are scanned with Trivy, and a release fails on fixable High or Critical vulnerabilities. A weekly scan covers the latest released images (#290)
+- Scan and release runs print a per-severity Trivy summary (#291)
+- Pull requests are labelled from their Conventional Commit title, which groups the generated release notes (#292)
+
+### Known issues
+
+- **GitHub push events are not supported by the webhook receiver** and pin the CR to an unresolvable ref: a push payload carries `refs/heads/<branch>`, which the controller cannot resolve, and the requested ref overrides `spec.git.ref` until you remove it with `kubectl annotate gs <name> stoker.io/requested-ref-` ([#309](https://github.com/knorrlabs/stoker-operator/issues/309))
+- **Some chart values silently break sidecar injection:** `webhook.port`, `networkPolicy.enabled` and `certManager.enabled=false` ([#310](https://github.com/knorrlabs/stoker-operator/issues/310))
+
 ## [v0.8.4] - 2026-11-19
 
 Security and status-accuracy release. The controller no longer reports a gateway as synced on the strength of a status entry left behind by a previous pod, or while the gateway is still on an older commit. No CRD or chart changes.
@@ -30,10 +65,10 @@ Security and status-accuracy release. The controller no longer reports a gateway
 
 ### Known issues
 
-Both are present in v0.8.3 and earlier and will be fixed in a follow-up release.
+Both are present in v0.8.3 and earlier. The second is fixed in the release after v0.8.4 (#305); the first is still open.
 
-- **Orphaned files are not removed under a mapping destination that ends in `/`** (for example `destination: "projects/"`, as in `config/samples`). Files deleted from git stay on the gateway. Workaround: write destinations without the trailing slash (`destination: "projects"`)
-- **An optional mapping whose source directory disappears from the repo fails the sync.** If every file under a non-`required` mapping's `source` is deleted, git drops the directory and the agent fails with `lstat ...: no such file or directory`, backing off until the directory exists again. Workaround: keep a placeholder file (for example `.gitkeep`, which the default `excludePatterns` skip) in mapped source directories
+- **Orphaned files are not removed under a mapping destination that ends in `/`** (for example `destination: "projects/"`, as in `config/samples`). Files deleted from git stay on the gateway; delete them on the gateway by hand. **Do not remove the trailing slash as a workaround.** An earlier version of this note recommended it. Without the slash, orphan cleanup deletes every file under the destination that is not in Git, including state Ignition writes itself, such as `config/local/`, `config/resources/local/` and `config/ignition/tags/valueStore.idb`. If you already removed the slash from a destination that Ignition also writes to, restore it and check the gateway for lost runtime state, restoring from a gateway backup if needed. A fix that removes only files Stoker previously synced is tracked in [#300](https://github.com/knorrlabs/stoker-operator/issues/300)
+- **An optional mapping whose source directory disappears from the repo fails the sync.** If every file under a non-`required` mapping's `source` is deleted, git drops the directory and the agent fails with `lstat ...: no such file or directory`, backing off until the directory exists again. Workaround: keep a placeholder file (for example `.gitkeep`, which the default `excludePatterns` skip) in mapped source directories. Fixed in the release after v0.8.4 (#305)
 
 ## [v0.8.3] - 2026-09-13
 

@@ -18,14 +18,15 @@ Stoker tends your Ignition gateways, continuously feeding them configuration fro
 
 ## Features
 
-- **Git-driven configuration sync** — gateway projects, tags, and resources managed in Git
-- **Multi-gateway support** — manage any number of gateways from a single repository with template variables (`{{.GatewayName}}`, `{{.Labels.key}}`, `{{.CRName}}`)
-- **Profile mappings** — declarative source-to-destination file mappings with glob patterns and per-pod template routing
-- **Content templating** — resolve `{{.GatewayName}}`, `{{.Vars.key}}`, and other variables inside file contents at sync time; no source file modification required
-- **JSON patches** — surgically update specific JSON fields per gateway using sjson dot-notation paths, without modifying source files in git
-- **Automatic sidecar injection** — MutatingWebhook injects the sync agent into annotated pods
-- **Gateway discovery** — controller discovers annotated pods and aggregates sync status
-- **Webhook receiver** — push-event-driven sync via `POST /webhook/{namespace}/{crName}`
+- **Git-driven configuration sync:** gateway projects, tags, and resources managed in Git
+- **Multi-gateway support:** manage any number of gateways from a single repository with template variables (`{{.GatewayName}}`, `{{.Labels.key}}`, `{{.CRName}}`)
+- **Profile mappings:** declarative source-to-destination file mappings with glob patterns and per-pod template routing
+- **Content templating:** resolve `{{.GatewayName}}`, `{{.Vars.key}}`, and other variables inside file contents at sync time; no source file modification required
+- **JSON patches:** update specific JSON fields per gateway using sjson dot-notation paths, without modifying source files in Git
+- **Orphan cleanup:** files removed from Git are deleted from mapped destinations, including files Ignition writes there at runtime, so map narrow destinations
+- **Automatic sidecar injection:** a mutating webhook injects the sync agent into annotated pods
+- **Gateway discovery:** the controller discovers annotated pods and aggregates sync status
+- **Webhook receiver:** event-driven sync via `POST /webhook/{namespace}/{crName}`
 
 ## Quick Start
 
@@ -38,7 +39,7 @@ helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
   -n stoker-system --create-namespace
 ```
 
-For a complete walkthrough — from installing the operator to syncing projects to an Ignition gateway — see the **[Quickstart Guide](https://knorrlabs.github.io/stoker-operator/quickstart)**.
+For a complete walkthrough, from installing the operator to syncing projects to an Ignition gateway, see the **[Quickstart Guide](https://knorrlabs.github.io/stoker-operator/quickstart)**. For production options (namespace opt-in, RBAC, upgrades, uninstall), see **[Installation](https://knorrlabs.github.io/stoker-operator/installation)**.
 
 ## Architecture
 

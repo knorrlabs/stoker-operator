@@ -1,18 +1,18 @@
 ---
 sidebar_position: 6
 title: Monitoring
-description: Prometheus metrics and Grafana dashboards for Stoker.
+description: Prometheus metrics, alerts and Grafana dashboards for Stoker.
 ---
 
 # Monitoring
 
-Both the controller and agent sidecar expose Prometheus metrics. This guide covers the available metrics, how to enable scraping, and the pre-built Grafana dashboards.
+Both the controller and the agent sidecar expose Prometheus metrics. This guide covers the available metrics, how to enable scraping and alerting, and the pre-built Grafana dashboards.
 
 ## Metrics overview
 
 ### Controller metrics
 
-The controller exposes metrics on port 8443 (the same HTTPS endpoint used by controller-runtime). These are scraped via a `ServiceMonitor`.
+The controller exposes metrics over HTTPS on port `metrics.service.port` (default 8443), the controller-runtime metrics endpoint. The chart passes `--metrics-bind-address`; the binary's own default disables metrics. A `ServiceMonitor` scrapes them.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
@@ -23,35 +23,41 @@ The controller exposes metrics on port 8443 (the same HTTPS endpoint used by con
 | `stoker_controller_gateways_synced` | Gauge | `name`, `namespace` | Number of gateways reporting Synced status at the desired commit |
 | `stoker_controller_cr_ready` | Gauge | `name`, `namespace` | Whether the CR is in Ready condition (1/0) |
 | `stoker_controller_cr_info` | Gauge | `name`, `namespace`, `git_repo`, `git_ref`, `auth_type`, `polling_interval` | Info metric (always 1) for PromQL joins |
-| `stoker_controller_cr_paused` | Gauge | `name`, `namespace` | Whether the CR is paused (1/0) |
+| `stoker_controller_cr_paused` | Gauge | `name`, `namespace` | Whether `spec.paused` is set (1/0). Profile-level `paused` is not reflected. |
 | `stoker_controller_condition_status` | Gauge | `name`, `namespace`, `type` | Per-condition status (1=True, 0=False) |
 | `stoker_controller_gateway_sync_status` | Gauge | `name`, `namespace`, `gateway` | Per-gateway sync state (0=Pending, 1=Synced, 2=Error, 3=MissingSidecar) |
 | `stoker_controller_gateway_last_sync_timestamp_seconds` | Gauge | `name`, `namespace`, `gateway` | Unix timestamp of the last agent sync per gateway |
 | `stoker_controller_gateways_missing_sidecar` | Gauge | `name`, `namespace` | Count of gateways without the stoker-agent sidecar |
 | `stoker_controller_github_app_token_expiry_timestamp_seconds` | Gauge | `app_id`, `installation_id` | Unix timestamp when the cached GitHub App token expires |
+| `stoker_webhook_receiver_requests_total` | Counter | `source`, `status_code` | Webhook receiver requests. `source` is `github`, `argocd`, `kargo`, `generic`, or `unknown` for requests rejected before parsing (bad body, 401). `status_code` is `202`, `400`, `401`, `404` or `500`. |
+| `stoker_webhook_injector_injections_total` | Counter | `namespace`, `result` | Sidecar injection webhook calls by pod namespace. `result` is `injected` or `skipped` (no `stoker.io/inject: "true"`, or already injected). Denied admissions are not counted. |
+
+The controller also exports controller-runtime's built-in metrics.
 
 ### Agent metrics
 
-Each agent sidecar exposes metrics on port 8083 via a standalone Prometheus registry. These are scraped via a `PodMonitor`.
+Each agent sidecar exposes metrics on port 8083 (plain HTTP) from a standalone Prometheus registry. A `PodMonitor` scrapes them.
 
 | Metric | Type | Labels | Description |
 |--------|------|--------|-------------|
 | `stoker_agent_sync_duration_seconds` | Histogram | `profile` | File sync operation duration |
 | `stoker_agent_sync_total` | Counter | `profile`, `result` | Total syncs by result (`success`, `error`) |
-| `stoker_agent_files_changed` | Gauge | `profile` | Files changed in the last sync |
-| `stoker_agent_files_added` | Gauge | `profile` | Files added in the last sync |
-| `stoker_agent_files_modified` | Gauge | `profile` | Files modified in the last sync |
-| `stoker_agent_files_deleted` | Gauge | `profile` | Files deleted in the last sync |
+| `stoker_agent_files_changed` | Gauge | `profile` | Files changed in the last successful sync (added + modified + deleted) |
+| `stoker_agent_files_added` | Gauge | `profile` | Files added in the last successful sync |
+| `stoker_agent_files_modified` | Gauge | `profile` | Files modified in the last successful sync |
+| `stoker_agent_files_deleted` | Gauge | `profile` | Files deleted in the last successful sync |
 | `stoker_agent_git_fetch_duration_seconds` | Histogram | `operation` | Git clone/fetch duration (`clone` or `fetch`) |
 | `stoker_agent_git_fetch_total` | Counter | `operation`, `result` | Total git operations by result |
-| `stoker_agent_scan_duration_seconds` | Histogram | — | Ignition scan API call duration |
+| `stoker_agent_scan_duration_seconds` | Histogram | none | Ignition scan API call duration |
 | `stoker_agent_scan_total` | Counter | `result` | Total scan calls by result |
-| `stoker_agent_designer_sessions_blocked` | Gauge | — | Whether sync is blocked by designer sessions (1/0) |
-| `stoker_agent_designer_sessions_active` | Gauge | — | Count of active Ignition Designer sessions |
-| `stoker_agent_last_sync_timestamp_seconds` | Gauge | — | Unix timestamp of the last successful sync |
-| `stoker_agent_last_sync_success` | Gauge | — | Whether the last sync succeeded (1/0) |
+| `stoker_agent_designer_sessions_blocked` | Gauge | none | Whether sync is blocked by designer sessions (1/0) |
+| `stoker_agent_designer_sessions_active` | Gauge | none | Count of active Ignition Designer sessions |
+| `stoker_agent_last_sync_timestamp_seconds` | Gauge | none | Unix timestamp of the last successful sync |
+| `stoker_agent_last_sync_success` | Gauge | none | Whether the last sync succeeded (1/0) |
 | `stoker_agent_sync_skipped_total` | Counter | `reason` | Skipped syncs by reason (`commit_unchanged`, `paused`, `profile_error`, `designer_blocked`, `backoff`) |
-| `stoker_agent_gateway_startup_duration_seconds` | Histogram | — | Time from agent start to gateway becoming responsive |
+| `stoker_agent_gateway_startup_duration_seconds` | Histogram | none | Time from agent start to gateway becoming responsive |
+
+The agent registry also exports the standard `go_*` and `process_*` collectors.
 
 ## Enabling scraping
 
@@ -73,6 +79,20 @@ serviceMonitor:
     release: kube-prometheus-stack
 ```
 
+The controller authorizes each scrape, so Prometheus's ServiceAccount needs `get` on the non-resource URL `/metrics`. kube-prometheus-stack grants this already. For other Prometheus installs, bind the ServiceAccount to the chart's `metrics-reader` ClusterRole (names shown for release `stoker` and a Prometheus ServiceAccount `monitoring/prometheus`):
+
+```bash
+kubectl create clusterrolebinding prometheus-stoker-metrics \
+  --clusterrole=stoker-stoker-operator-metrics-reader \
+  --serviceaccount=monitoring:prometheus
+```
+
+If you set `networkPolicy.enabled: true`, only namespaces labelled `metrics: enabled` can reach the metrics port. Label the Prometheus namespace:
+
+```bash
+kubectl label namespace monitoring metrics=enabled
+```
+
 ### PodMonitor (agent)
 
 ```yaml
@@ -80,11 +100,40 @@ podMonitor:
   enabled: true
 ```
 
-This creates a `PodMonitor` that matches pods with the `stoker.io/inject: "true"` annotation across all namespaces. Since agent sidecars run in gateway pod namespaces (not `stoker-system`), the PodMonitor uses `namespaceSelector.any: true`.
+This creates a `PodMonitor` that selects pods labelled `stoker.io/agent: "true"`. The injection webhook adds this label to every pod it injects. The PodMonitor scrapes the agent's `metrics` port (8083) in all namespaces (`namespaceSelector.any: true`).
+
+Agent metrics are served without authentication. If pod-to-pod traffic in your cluster is not trusted, restrict access to port 8083 with a NetworkPolicy.
+
+### Verify scraping
+
+In the Prometheus UI, open **Status > Targets** and confirm the `stoker` ServiceMonitor and PodMonitor targets are `UP`, or run:
+
+```promql
+up{job=~".*stoker.*"}
+```
+
+## Alerting rules
+
+```yaml
+prometheusRule:
+  enabled: true
+```
+
+This creates a `PrometheusRule` with five alerts:
+
+| Alert | Fires when | Severity |
+|-------|-----------|----------|
+| `StokerCRNotReady` | A CR has not been Ready for 10 minutes | warning |
+| `StokerRefResolutionSlow` | p95 `ls-remote` duration exceeds 10s for 5 minutes | warning |
+| `StokerAgentSyncFailing` | An agent's last sync has failed for 15 minutes | critical |
+| `StokerDesignerSessionsBlocking` | Designer sessions have blocked sync for 30 minutes | warning |
+| `StokerGitHubAppTokenExpiringSoon` | The cached GitHub App token expires within 60 seconds | warning |
+
+Add your own rules with `prometheusRule.additionalRules`, and selector labels with `prometheusRule.labels`.
 
 ## Grafana dashboards
 
-Two pre-built dashboards are shipped in the Helm chart under `dashboards/`:
+The Helm chart ships two pre-built dashboards under `dashboards/`:
 
 | Dashboard | File | Description |
 |-----------|------|-------------|
@@ -114,7 +163,17 @@ grafanaDashboard:
 
 ### Manual import
 
-For Grafana instances without the sidecar (standalone, Docker, Grafana Cloud), copy the JSON files from the chart and import them via **Dashboards > New > Import** in the Grafana UI. Both dashboards use a `$datasource` template variable so they work with any Prometheus data source.
+For Grafana instances without the sidecar (standalone, Docker, Grafana Cloud):
+
+1. Pull the chart:
+
+   ```bash
+   helm pull oci://ghcr.io/knorrlabs/charts/stoker-operator --untar
+   ```
+
+2. In Grafana, open **Dashboards > New > Import** and import `stoker-operator/dashboards/stoker-fleet.json` and `stoker-operator/dashboards/stoker-detail.json`.
+
+Both dashboards use a `$datasource` template variable, so they work with any Prometheus data source.
 
 ### Dashboard variables
 
@@ -126,11 +185,11 @@ The **detail dashboard** has five variables:
 - `datasource`: Prometheus data source
 - `namespace`: single CR namespace (from controller metrics)
 - `cr`: single GatewaySync CR name
-- `agent_namespace`: multi-select filter for agent pod namespaces (separate from CR namespace since agents run in gateway namespaces)
+- `agent_namespace`: multi-select filter for agent pod namespaces (from agent metrics)
 - `profile`: multi-select filter for sync profiles
 
 :::tip
-Controller metrics use `namespace` = the CR's namespace. Agent metrics use `namespace` = the gateway pod's namespace. These are typically different namespaces. The dashboards handle this with separate template variables.
+Controller metrics carry the CR's namespace in `namespace` (preserved by `honorLabels`). Agent metrics carry the gateway pod's namespace from the scrape target. A GatewaySync manages only pods in its own namespace, so the two values match. The detail dashboard still filters them with separate variables because they come from different scrape jobs.
 :::
 
 ## Useful PromQL queries
@@ -153,6 +212,11 @@ stoker_controller_gateway_sync_status == 2
 **Agent sync failures in the last hour:**
 ```promql
 increase(stoker_agent_sync_total{result="error"}[1h]) > 0
+```
+
+**Rejected webhook requests in the last hour:**
+```promql
+sum by (status_code) (increase(stoker_webhook_receiver_requests_total{status_code!="202"}[1h])) > 0
 ```
 
 **Git ref and repo for a CR (info gauge join):**
