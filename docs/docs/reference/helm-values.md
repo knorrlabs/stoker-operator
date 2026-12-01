@@ -50,6 +50,13 @@ The [chart README](https://github.com/knorrlabs/stoker-operator/blob/main/charts
 | `podDisruptionBudget.maxUnavailable` | int | `1` | Maximum unavailable replicas. Takes precedence over `minAvailable`; set it to `null` to use `minAvailable`. |
 | `podDisruptionBudget.minAvailable` | int | `null` | Minimum available replicas. Used only when `maxUnavailable` is `null`. |
 
+### CRDs
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `crds.enabled` | bool | `true` | Render the `GatewaySync` CRD as a chart resource so `helm upgrade` keeps it current. Set `false` to manage the CRD out of band (GitOps, cluster admin, separate release). |
+| `crds.keep` | bool | `true` | Annotate the CRD with `helm.sh/resource-policy: keep` so `helm uninstall` does not delete it. Deleting the CRD cascade-deletes every `GatewaySync` in the cluster. |
+
 ### cert-manager
 
 | Key | Type | Default | Description |

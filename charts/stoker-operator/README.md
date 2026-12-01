@@ -93,6 +93,9 @@ Kubernetes: `>= 1.28.0`
 | certManager.enabled | bool | `true` | Create a self-signed Issuer and Certificate for webhook TLS. Requires cert-manager to be installed in the cluster. When false and `webhook.enabled` is true, set `webhook.certSecretName` and `webhook.caBundle`, or the render fails. |
 | controller | object | `{"logDevMode":"false"}` | Controller configuration. |
 | controller.logDevMode | string | `"false"` | Enable zap Development mode for the controller logger. Development mode disables V-level filtering and uses console-friendly output. Set to "true" only for local development. |
+| crds | object | `{"enabled":true,"keep":true}` | GatewaySync CRD management. |
+| crds.enabled | bool | `true` | Render the GatewaySync CRD as a chart resource so `helm upgrade` keeps it current. Set false if you manage the CRD out of band (GitOps, cluster admin, separate release). |
+| crds.keep | bool | `true` | Annotate the CRD with `helm.sh/resource-policy: keep` so `helm uninstall` does not delete it. Deleting the CRD cascade-deletes every GatewaySync CR in the cluster. |
 | fullnameOverride | string | `""` | Override the full release name used in resource names. |
 | grafanaDashboard | object | `{"annotations":{},"enabled":false,"labels":{},"namespace":""}` | Grafana dashboard provisioning via sidecar auto-discovery. Creates a ConfigMap labeled `grafana_dashboard: "1"` that the Grafana sidecar (k8s-sidecar) detects and provisions automatically. This is the standard pattern used by kube-prometheus-stack and does not affect existing dashboards. If your Grafana instance does not use the sidecar, you can import the dashboard JSON manually from charts/stoker-operator/dashboards/stoker-fleet.json and charts/stoker-operator/dashboards/stoker-detail.json. |
 | grafanaDashboard.annotations | object | `{}` | Annotations for the dashboard ConfigMap. |

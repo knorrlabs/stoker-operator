@@ -55,7 +55,7 @@ After editing files in `api/v1alpha1/`:
 ```bash
 make manifests    # regenerate CRDs, RBAC, webhook config
 make generate     # regenerate DeepCopy methods
-make helm-sync    # copy CRDs to Helm chart + verify RBAC parity
+make helm-sync    # render CRD into Helm chart templates + verify RBAC parity
 ```
 
 `make helm-sync` will fail if the RBAC rules in `config/rbac/role.yaml` have drifted from the Helm chart's `clusterrole.yaml`. Update both to keep them in sync.

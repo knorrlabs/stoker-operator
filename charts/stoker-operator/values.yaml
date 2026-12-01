@@ -190,6 +190,15 @@ rbac:
     # Disable for environments that manage RBAC externally (e.g., GitOps-managed RBAC).
     enabled: true
 
+# -- GatewaySync CRD management.
+crds:
+  # -- Render the GatewaySync CRD as a chart resource so `helm upgrade` keeps it current.
+  # Set false if you manage the CRD out of band (GitOps, cluster admin, separate release).
+  enabled: true
+  # -- Annotate the CRD with `helm.sh/resource-policy: keep` so `helm uninstall` does not delete it.
+  # Deleting the CRD cascade-deletes every GatewaySync CR in the cluster.
+  keep: true
+
 # -- cert-manager integration for webhook TLS certificates.
 # Requires cert-manager to be installed in the cluster.
 certManager:
