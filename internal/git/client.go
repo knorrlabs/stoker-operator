@@ -70,6 +70,19 @@ func (g *GoGitClient) LsRemote(ctx context.Context, repoURL, ref string, auth tr
 	return matchRef(ar, ref, repoURL)
 }
 
+// ShortRef strips a "refs/heads/" or "refs/tags/" prefix, turning a fully
+// qualified ref such as "refs/heads/main" (what GitHub push events carry)
+// into the short name that matchRef and the agent checkout resolve. Any
+// other value is returned unchanged.
+func ShortRef(ref string) string {
+	for _, prefix := range []string{"refs/heads/", "refs/tags/"} {
+		if short, ok := strings.CutPrefix(ref, prefix); ok {
+			return short
+		}
+	}
+	return ref
+}
+
 // matchRef resolves a ref string against AdvertisedReferences.
 // For annotated tags, go-git's AdvRefs.Peeled map contains the actual commit
 // hash (what native git shows as refs/tags/X^{}). We check Peeled first to

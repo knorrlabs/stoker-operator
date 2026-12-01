@@ -201,8 +201,8 @@ controller:
   logDevMode: "false"
 
 # -- Webhook receiver for event-driven sync. Accepts GitHub release, ArgoCD,
-# Kargo, or generic {"ref": "..."} payloads; GitHub push events are not
-# supported yet (https://github.com/knorrlabs/stoker-operator/issues/309).
+# Kargo, or generic {"ref": "..."} payloads, and GitHub push events for the
+# branch the GatewaySync tracks.
 # Disabled by default. When disabled, the controller does not start the HTTP
 # receiver server. When enabled with neither hmac nor token configured, any
 # network client that can reach the Service can trigger a reconcile.

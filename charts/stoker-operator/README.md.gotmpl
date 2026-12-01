@@ -40,7 +40,7 @@ Two webhook-like features exist and are configured separately:
 | Feature | Values key | Description |
 |---------|------------|-------------|
 | Sidecar injection | `webhook.*` | MutatingWebhook that injects the stoker-agent into annotated pods |
-| Push receiver | `webhookReceiver.*` | HTTP endpoint (`POST /webhook/{namespace}/{crName}`) that accepts GitHub release, ArgoCD notification, Kargo promotion, or generic `{"ref": "..."}` payloads for immediate sync. GitHub push events are not supported yet ([#309](https://github.com/knorrlabs/stoker-operator/issues/309)). |
+| Push receiver | `webhookReceiver.*` | HTTP endpoint (`POST /webhook/{namespace}/{crName}`) that accepts GitHub release, ArgoCD notification, Kargo promotion, or generic `{"ref": "..."}` payloads for immediate sync. GitHub push events re-sync the tracked branch. |
 
 ## Monitoring
 

@@ -44,6 +44,6 @@ These terms are specific to Stoker and appear throughout the documentation.
 | **Ref resolution** | The process of converting a branch name or tag to a specific Git commit SHA via `git ls-remote`. The controller does this without cloning the repo. |
 | **Metadata ConfigMap** | `stoker-metadata-{crName}`: written by the controller, read by agents. Contains the resolved ref, commit, auth type, and profile mappings. |
 | **Status ConfigMap** | `stoker-status-{crName}`: written by agents, read by the controller. Contains per-gateway sync results, error messages, and file change counts. |
-| **Webhook receiver** | An HTTP endpoint (`POST /webhook/{namespace}/{crName}`) that accepts GitHub release events, ArgoCD and Kargo notifications, or a generic `{"ref": "..."}` JSON body. GitHub push events are not supported yet ([issue #309](https://github.com/knorrlabs/stoker-operator/issues/309)). Triggers an immediate sync instead of waiting for the poll interval. |
+| **Webhook receiver** | An HTTP endpoint (`POST /webhook/{namespace}/{crName}`) that accepts GitHub release events, ArgoCD and Kargo notifications, GitHub push events for the tracked branch, or a generic `{"ref": "..."}` JSON body. Triggers an immediate sync instead of waiting for the poll interval. |
 | **Native sidecar** | A Kubernetes feature, on by default from 1.29, where init containers can have `restartPolicy: Always`, making them run alongside the main container for the pod's lifetime. Stoker uses this for the agent. |
 

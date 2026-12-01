@@ -361,3 +361,217 @@ func TestHandler_BearerTokenAuthorizesFallbackWhenHMACSet(t *testing.T) {
 		t.Fatalf("expected 202, got %d: bearer token should authorize when HMAC is also configured", w.Code)
 	}
 }
+
+// --- GitHub push event tests (#309) ---
+
+// pushBody returns a trimmed GitHub push event payload for ref.
+func pushBody(ref string, deleted bool) []byte {
+	b, _ := json.Marshal(map[string]any{
+		"ref":        ref,
+		"before":     "1111111111111111111111111111111111111111",
+		"after":      "2222222222222222222222222222222222222222",
+		"deleted":    deleted,
+		"repository": map[string]any{"full_name": "example/test"},
+		"pusher":     map[string]any{"name": "someone"},
+	})
+	return b
+}
+
+func postWebhook(mux *http.ServeMux, body []byte, githubEvent string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest("POST", "/webhook/default/my-sync", bytes.NewReader(body))
+	if githubEvent != "" {
+		req.Header.Set("X-GitHub-Event", githubEvent)
+	}
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, req)
+	return w
+}
+
+func getTestCR(t *testing.T, rv *Receiver) stokerv1alpha1.GatewaySync {
+	t.Helper()
+	var cr stokerv1alpha1.GatewaySync
+	key := types.NamespacedName{Name: "my-sync", Namespace: "default"}
+	if err := rv.Client.Get(t.Context(), key, &cr); err != nil {
+		t.Fatalf("failed to get CR: %v", err)
+	}
+	return cr
+}
+
+func TestParsePushEvent(t *testing.T) {
+	tests := []struct {
+		name     string
+		header   string
+		body     string
+		wantPush bool
+		wantRef  string
+	}{
+		{"header", "push", `{"ref":"refs/heads/main"}`, true, "refs/heads/main"},
+		{"payload shape with repository", "", string(pushBody("refs/heads/main", false)), true, "refs/heads/main"},
+		{"payload shape with pusher only", "", `{"ref":"refs/heads/main","before":"a","after":"b","pusher":{}}`, true, "refs/heads/main"},
+		{"generic ref", "", `{"ref":"main"}`, false, ""},
+		{"generic qualified ref", "", `{"ref":"refs/heads/main"}`, false, ""},
+		{"ref and before only", "", `{"ref":"main","before":"a","repository":{}}`, false, ""},
+		{"other github event", "release", `{"release":{"tag_name":"v1"}}`, false, ""},
+		{"invalid json", "push", `not json`, false, ""},
+		{"push header with wrong types", "push", `{"ref":42}`, true, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ev, ok := parsePushEvent(tt.header, []byte(tt.body))
+			if ok != tt.wantPush {
+				t.Fatalf("push=%v, want %v", ok, tt.wantPush)
+			}
+			if ev.Ref != tt.wantRef {
+				t.Fatalf("ref=%q, want %q", ev.Ref, tt.wantRef)
+			}
+		})
+	}
+}
+
+func TestPushEvent_IgnoreReason(t *testing.T) {
+	tests := []struct {
+		name    string
+		ev      pushEvent
+		tracked string
+		ignored bool
+	}{
+		{"tracked branch", pushEvent{Ref: "refs/heads/main"}, "main", false},
+		{"tracked branch, qualified spec", pushEvent{Ref: "refs/heads/main"}, "refs/heads/main", false},
+		{"other branch", pushEvent{Ref: "refs/heads/feature"}, "main", true},
+		{"deleted tracked branch", pushEvent{Ref: "refs/heads/main", Deleted: true}, "main", true},
+		{"tracked tag", pushEvent{Ref: "refs/tags/v1.0.0"}, "v1.0.0", false},
+		{"new tag", pushEvent{Ref: "refs/tags/v2.0.0"}, "main", true},
+		{"unsupported ref", pushEvent{Ref: "refs/notes/main"}, "main", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.ev.ignoreReason(tt.tracked) != ""; got != tt.ignored {
+				t.Fatalf("ignored=%v, want %v", got, tt.ignored)
+			}
+		})
+	}
+}
+
+func TestHandler_PushToTrackedBranchRefreshesRequest(t *testing.T) {
+	const earlier = "2026-01-01T00:00:00Z"
+	cr := testCR()
+	cr.Annotations = map[string]string{stokertypes.AnnotationRequestedAt: earlier}
+	rv, mux := newTestReceiver("", cr)
+
+	w := postWebhook(mux, pushBody("refs/heads/main", false), "push")
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d: %s", w.Code, w.Body.String())
+	}
+
+	got := getTestCR(t, rv)
+	if ref := got.Annotations[stokertypes.AnnotationRequestedRef]; ref != "main" {
+		t.Fatalf("expected requested-ref=main (short name), got %q", ref)
+	}
+	if by := got.Annotations[stokertypes.AnnotationRequestedBy]; by != SourceGitHubPush {
+		t.Fatalf("expected requested-by=%s, got %q", SourceGitHubPush, by)
+	}
+	if at := got.Annotations[stokertypes.AnnotationRequestedAt]; at == "" || at == earlier {
+		t.Fatalf("expected requested-at to be refreshed, got %q", at)
+	}
+}
+
+func TestHandler_PushDetectedWithoutHeader(t *testing.T) {
+	rv, mux := newTestReceiver("", testCR())
+
+	w := postWebhook(mux, pushBody("refs/heads/feature", false), "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for ignored push, got %d: %s", w.Code, w.Body.String())
+	}
+	if _, ok := getTestCR(t, rv).Annotations[stokertypes.AnnotationRequestedRef]; ok {
+		t.Fatal("push to another branch must not annotate the CR")
+	}
+}
+
+func TestHandler_PushIgnored(t *testing.T) {
+	tests := []struct {
+		name string
+		body []byte
+	}{
+		{"other branch", pushBody("refs/heads/feature", false)},
+		{"deleted tracked branch", pushBody("refs/heads/main", true)},
+		{"new tag", pushBody("refs/tags/v2.0.0", false)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rv, mux := newTestReceiver("", testCR())
+
+			w := postWebhook(mux, tt.body, "push")
+			if w.Code != http.StatusOK {
+				t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+			}
+			var resp map[string]any
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("invalid JSON response: %v", err)
+			}
+			if resp["accepted"] != false {
+				t.Fatalf("expected accepted=false, got %v", resp["accepted"])
+			}
+			if reason, _ := resp["reason"].(string); reason == "" {
+				t.Fatal("expected a reason")
+			}
+			got := getTestCR(t, rv)
+			for _, ann := range []string{
+				stokertypes.AnnotationRequestedRef,
+				stokertypes.AnnotationRequestedAt,
+				stokertypes.AnnotationRequestedBy,
+			} {
+				if _, ok := got.Annotations[ann]; ok {
+					t.Fatalf("ignored push must not set %s", ann)
+				}
+			}
+		})
+	}
+}
+
+func TestHandler_PushToTrackedTag(t *testing.T) {
+	cr := testCR()
+	cr.Spec.Git.Ref = "v1.0.0"
+	rv, mux := newTestReceiver("", cr)
+
+	w := postWebhook(mux, pushBody("refs/tags/v1.0.0", false), "push")
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("expected 202, got %d: %s", w.Code, w.Body.String())
+	}
+	if ref := getTestCR(t, rv).Annotations[stokertypes.AnnotationRequestedRef]; ref != "v1.0.0" {
+		t.Fatalf("expected requested-ref=v1.0.0, got %q", ref)
+	}
+}
+
+func TestHandler_PushWithoutRefReturns400(t *testing.T) {
+	_, mux := newTestReceiver("", testCR())
+
+	w := postWebhook(mux, []byte(`{"zen":"hi"}`), "push")
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandler_GenericQualifiedRefIsShortened(t *testing.T) {
+	tests := map[string]string{
+		"refs/heads/release": "release",
+		"refs/tags/v3.0.0":   "v3.0.0",
+	}
+	for in, want := range tests {
+		t.Run(in, func(t *testing.T) {
+			rv, mux := newTestReceiver("", testCR())
+
+			body, _ := json.Marshal(map[string]string{"ref": in})
+			w := postWebhook(mux, body, "")
+			if w.Code != http.StatusAccepted {
+				t.Fatalf("expected 202, got %d: %s", w.Code, w.Body.String())
+			}
+			got := getTestCR(t, rv)
+			if ref := got.Annotations[stokertypes.AnnotationRequestedRef]; ref != want {
+				t.Fatalf("expected requested-ref=%q, got %q", want, ref)
+			}
+			if by := got.Annotations[stokertypes.AnnotationRequestedBy]; by != SourceGeneric {
+				t.Fatalf("expected requested-by=generic, got %q", by)
+			}
+		})
+	}
+}
