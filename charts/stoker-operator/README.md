@@ -12,7 +12,8 @@ Kubernetes operator that syncs Ignition gateway projects from a Git repository
   [compatibility matrix](https://knorrlabs.github.io/stoker-operator/upgrading#kubernetes-version-compatibility)).
   Native sidecars need Kubernetes 1.29 or later.
 - Helm 3.8 or later
-- [cert-manager](https://cert-manager.io/) (when `certManager.enabled=true`)
+- [cert-manager](https://cert-manager.io/) (when `certManager.enabled=true`; otherwise set
+  `webhook.certSecretName` and `webhook.caBundle`)
 
 ## Installation
 
@@ -89,7 +90,7 @@ Kubernetes: `>= 1.28.0`
 | agentImage.repository | string | `"ghcr.io/knorrlabs/stoker-agent"` | Image repository for the sync agent sidecar. |
 | agentImage.tag | string | `""` | Image tag. Defaults to the chart's appVersion if empty. A GatewaySync's `spec.agent.image` overrides both agent image values. |
 | certManager | object | `{"enabled":true}` | cert-manager integration for webhook TLS certificates. Requires cert-manager to be installed in the cluster. |
-| certManager.enabled | bool | `true` | Create a self-signed Issuer and Certificate for webhook TLS. Requires cert-manager to be installed in the cluster. Keep true while webhook.enabled is true: the chart cannot mount your own certificate or set a caBundle, so with false the API server cannot call the webhook and pods are admitted without the agent sidecar. See https://github.com/knorrlabs/stoker-operator/issues/310 |
+| certManager.enabled | bool | `true` | Create a self-signed Issuer and Certificate for webhook TLS. Requires cert-manager to be installed in the cluster. When false and `webhook.enabled` is true, set `webhook.certSecretName` and `webhook.caBundle`, or the render fails. |
 | controller | object | `{"logDevMode":"false"}` | Controller configuration. |
 | controller.logDevMode | string | `"false"` | Enable zap Development mode for the controller logger. Development mode disables V-level filtering and uses console-friendly output. Set to "true" only for local development. |
 | fullnameOverride | string | `""` | Override the full release name used in resource names. |
@@ -110,7 +111,7 @@ Kubernetes: `>= 1.28.0`
 | metrics.service.port | int | `8443` | Port the metrics service listens on. |
 | metrics.service.type | string | `"ClusterIP"` | Service type for the metrics endpoint. |
 | nameOverride | string | `""` | Override the chart name used in resource names. |
-| networkPolicy | object | `{"enabled":false}` | NetworkPolicy for the controller pods. Leave disabled. It allows ingress ONLY to the metrics port, from namespaces labeled `metrics: enabled`, so it also denies API server calls to the injection webhook (9443) and receiver traffic (9444). On CNIs that enforce policy for API server traffic this breaks sidecar injection. See https://github.com/knorrlabs/stoker-operator/issues/310 |
+| networkPolicy | object | `{"enabled":false}` | NetworkPolicy for the controller pods. Allows the metrics port from namespaces labeled `metrics: enabled`, the webhook port (`webhook.port`) from any source because API server source IPs vary by distribution, and the receiver port (`webhookReceiver.port`) from any source when the receiver is enabled. All other ingress is denied. |
 | networkPolicy.enabled | bool | `false` | Create a NetworkPolicy for the controller. Leave false (see above). |
 | nodeSelector | object | `{}` | Node selector labels for scheduling the controller pod. Example:   nodeSelector:     kubernetes.io/os: linux |
 | podAnnotations | object | `{}` | Additional annotations to add to the controller pod. |
@@ -139,12 +140,14 @@ Kubernetes: `>= 1.28.0`
 | serviceMonitor.labels | object | `{}` | Additional labels for the ServiceMonitor (e.g. for Prometheus selector matching). |
 | serviceMonitor.scrapeTimeout | string | `""` | Scrape timeout. Falls back to the Prometheus default if empty. |
 | tolerations | list | `[]` | Tolerations for scheduling the controller pod on tainted nodes. |
-| webhook | object | `{"enabled":true,"failurePolicy":"Ignore","namespaceSelector":{"requireLabel":false},"objectSelector":{},"port":9443}` | Mutating webhook for sidecar injection. When enabled, pods with annotation `stoker.io/inject: "true"` get the stoker-agent sidecar injected automatically. By default, injection works in all namespaces except kube-system and kube-node-lease. |
+| webhook | object | `{"caBundle":"","certSecretName":"","enabled":true,"failurePolicy":"Ignore","namespaceSelector":{"requireLabel":false},"objectSelector":{},"port":9443}` | Mutating webhook for sidecar injection. When enabled, pods with annotation `stoker.io/inject: "true"` get the stoker-agent sidecar injected automatically. By default, injection works in all namespaces except kube-system and kube-node-lease. |
+| webhook.caBundle | string | `""` | Base64-encoded PEM CA bundle that signed the certificate in `certSecretName`, set as the webhook `caBundle`. Required when `certManager.enabled` is false. |
+| webhook.certSecretName | string | `""` | Name of an existing `kubernetes.io/tls` Secret (keys `tls.crt` and `tls.key`) in the release namespace that holds the webhook serving certificate. Required when `certManager.enabled` is false. The certificate must be valid for `<fullname>-webhook-service.<namespace>.svc`. |
 | webhook.enabled | bool | `true` | Enable the MutatingWebhookConfiguration and webhook Service. |
 | webhook.failurePolicy | string | `"Ignore"` | How the API server reacts when the webhook is unreachable. `Ignore` (default) fails open: pod creation succeeds without the agent sidecar, so a gateway can start silently unsynced. `Fail` fails closed and is the safer production choice, but a webhook outage then blocks pod creation for everything the selectors match. Only set `Fail` together with `replicaCount` >= 2, a PodDisruptionBudget, and an `objectSelector` narrow enough that unrelated workloads are never gated on this webhook. |
 | webhook.namespaceSelector.requireLabel | bool | `false` | Require the stoker.io/injection=enabled label on namespaces for sidecar injection. When false (default), the webhook intercepts pod creates in all namespaces except kube-system and kube-node-lease. Enable for regulated environments that require explicit namespace opt-in. |
 | webhook.objectSelector | object | `{}` | Label selector limiting which pods the webhook is consulted for. Empty (default) means every pod in the selected namespaces. Note this matches pod LABELS: the `stoker.io/inject` opt-in is an annotation, so it cannot be used here. Give injected gateways a dedicated label and select on it to make `failurePolicy: Fail` safe. Example:   objectSelector:     matchLabels:       stoker.io/managed: "true" |
-| webhook.port | int | `9443` | Do not change. Container port and Service target port for the injection webhook; the controller always listens on 9443, so any other value breaks injection. See https://github.com/knorrlabs/stoker-operator/issues/310 |
+| webhook.port | int | `9443` | Port the webhook server listens on in the controller container. Passed to the controller as `--webhook-port` and used as the Service targetPort. |
 | webhookReceiver | object | `{"enabled":false,"hmac":{"secret":"","secretRef":{"key":"webhook-secret","name":""}},"ingress":{"annotations":{},"enabled":false,"hosts":[],"ingressClassName":"","tls":[]},"port":9444,"token":{"secret":"","secretRef":{"key":"webhook-token","name":""}}}` | Webhook receiver for event-driven sync. Accepts GitHub release, ArgoCD, Kargo, or generic {"ref": "..."} payloads, and GitHub push events for the branch the GatewaySync tracks. Disabled by default. When disabled, the controller does not start the HTTP receiver server. When enabled with neither hmac nor token configured, any network client that can reach the Service can trigger a reconcile. Configure hmac or token for production use. |
 | webhookReceiver.enabled | bool | `false` | Enable the webhook receiver HTTP server and its Service. |
 | webhookReceiver.hmac | object | `{"secret":"","secretRef":{"key":"webhook-secret","name":""}}` | HMAC secret for validating webhook signatures (X-Hub-Signature-256). Provide either a literal value or a reference to an existing Secret. |

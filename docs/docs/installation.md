@@ -11,7 +11,7 @@ This page covers production installation options for the Stoker operator. For a 
 ## Prerequisites
 
 - Kubernetes 1.36 or later for Stoker v0.8.3 and later (see [Kubernetes version compatibility](./upgrading.md#kubernetes-version-compatibility)). Native sidecars, which Stoker uses for the agent, need Kubernetes 1.29 or later.
-- [cert-manager](https://cert-manager.io/) (for webhook TLS)
+- [cert-manager](https://cert-manager.io/) (for webhook TLS), or your own certificate (see [Bring your own webhook certificate](#bring-your-own-webhook-certificate))
 - Helm 3.8 or later (required for OCI charts)
 
 ## Install cert-manager
@@ -41,6 +41,23 @@ kubectl wait --for=condition=Available deployment --all -n cert-manager --timeou
    ```
 
    You see two pods named `stoker-stoker-operator-controller-manager-<hash>`, each `1/1` and `Running`. One holds the leader lock; both serve the injection webhook.
+
+## Bring your own webhook certificate
+
+To run without cert-manager, create a TLS Secret in the release namespace whose certificate is valid for `<fullname>-webhook-service.<namespace>.svc` (for the install above, `stoker-stoker-operator-webhook-service.stoker-system.svc`), then pass the Secret name and the base64-encoded CA that signed it:
+
+```bash
+kubectl create secret tls stoker-webhook-tls -n stoker-system \
+  --cert=tls.crt --key=tls.key
+
+helm install stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
+  -n stoker-system --create-namespace \
+  --set certManager.enabled=false \
+  --set webhook.certSecretName=stoker-webhook-tls \
+  --set webhook.caBundle="$(base64 -w0 < ca.crt)"
+```
+
+The chart mounts the Secret into the controller and sets `caBundle` on the MutatingWebhookConfiguration. If either value is missing, the render fails. You are responsible for rotating the certificate and updating `webhook.caBundle` when the CA changes.
 
 ## Configure sidecar injection
 

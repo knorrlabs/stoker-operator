@@ -54,7 +54,7 @@ The [chart README](https://github.com/knorrlabs/stoker-operator/blob/main/charts
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `certManager.enabled` | bool | `true` | Create a self-signed Issuer and Certificate for webhook TLS. Requires cert-manager. Keep `true` while `webhook.enabled` is `true`: the chart has no option to supply your own webhook certificate or CA bundle, so with `false` the API server cannot call the webhook and pods are admitted without the agent sidecar ([issue #310](https://github.com/knorrlabs/stoker-operator/issues/310)). |
+| `certManager.enabled` | bool | `true` | Create a self-signed Issuer and Certificate for webhook TLS. Requires cert-manager. When false, set `webhook.certSecretName` and `webhook.caBundle` (see [Bring your own webhook certificate](../installation.md#bring-your-own-webhook-certificate)). |
 
 ### Metrics & Monitoring
 
@@ -78,7 +78,7 @@ The [chart README](https://github.com/knorrlabs/stoker-operator/blob/main/charts
 | `grafanaDashboard.namespace` | string | `""` | Namespace for the dashboard ConfigMap. Defaults to the release namespace. Set it to your Grafana namespace if the sidecar only watches a specific namespace. |
 | `grafanaDashboard.labels` | object | `{}` | Additional labels for the dashboard ConfigMap. The `grafana_dashboard: "1"` label is always set. |
 | `grafanaDashboard.annotations` | object | `{}` | Annotations for the dashboard ConfigMap. |
-| `networkPolicy.enabled` | bool | `false` | Leave disabled. When enabled, the chart creates a NetworkPolicy that allows ingress to the controller pods **only** on the metrics port, from namespaces labelled `metrics: enabled`. It does not allow the webhook port (9443) or the receiver port (9444), so on CNIs that enforce policy for API server traffic it breaks sidecar injection ([issue #310](https://github.com/knorrlabs/stoker-operator/issues/310)). |
+| `networkPolicy.enabled` | bool | `false` | Create a NetworkPolicy for the controller. Allows the metrics port from namespaces labeled `metrics: enabled`, the webhook port from any source (API server source IPs vary by distribution), and the receiver port from any source when `webhookReceiver.enabled=true`. All other ingress is denied. |
 
 See the [Monitoring guide](../guides/monitoring.md) for details on available metrics and dashboard setup.
 
@@ -87,12 +87,16 @@ See the [Monitoring guide](../guides/monitoring.md) for details on available met
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `webhook.enabled` | bool | `true` | Create the MutatingWebhookConfiguration and webhook Service. |
-| `webhook.port` | int | `9443` | Do not change. The controller always listens on 9443; this value only sets the container port and the Service target port, so any other value breaks injection ([issue #310](https://github.com/knorrlabs/stoker-operator/issues/310)). |
+| `webhook.port` | int | `9443` | Port the webhook server listens on. Passed to the controller as `--webhook-port` and used as the Service `targetPort`. |
+| `webhook.certSecretName` | string | `""` | Existing `kubernetes.io/tls` Secret (`tls.crt`, `tls.key`) in the release namespace with the webhook serving certificate. Required when `certManager.enabled=false`. |
+| `webhook.caBundle` | string | `""` | Base64-encoded PEM CA that signed `webhook.certSecretName`, set as the webhook `caBundle`. Required when `certManager.enabled=false`. |
 | `webhook.failurePolicy` | string | `Ignore` | What the API server does when the webhook is unreachable. `Ignore` admits the pod without the agent sidecar. `Fail` blocks pod creation; use it only with `replicaCount` of 2 or more, a PodDisruptionBudget, and a narrow `webhook.objectSelector`. |
 | `webhook.objectSelector` | object | `{}` | Label selector that limits which pods the webhook is called for. It matches pod labels, not the `stoker.io/inject` annotation, so give your gateways a dedicated label to select on. |
 | `webhook.namespaceSelector.requireLabel` | bool | `false` | Require the `stoker.io/injection=enabled` label on namespaces for injection. When `false`, injection works in all namespaces except `kube-system` and `kube-node-lease`. |
 
 The webhook injects the agent sidecar into pods with annotation `stoker.io/inject: "true"`. By default, injection works in all namespaces except `kube-system` and `kube-node-lease`. Set `webhook.namespaceSelector.requireLabel=true` to require the `stoker.io/injection=enabled` namespace label.
+
+With `webhook.enabled=true` and `certManager.enabled=false`, the render fails unless both `webhook.certSecretName` and `webhook.caBundle` are set.
 
 ### Agent RBAC
 

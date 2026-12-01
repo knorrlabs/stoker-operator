@@ -63,7 +63,7 @@ For example: `admission webhook "pod-inject.stoker.io" denied the request: profi
 
 **Causes:**
 
-- **The webhook was unreachable when the pod was created**, for example because the certificate wasn't ready yet or the controller was down. With the default `webhook.failurePolicy: Ignore`, Kubernetes then creates the pod without the sidecar. Some chart settings also break injection without an error: changing `webhook.port`, enabling `networkPolicy.enabled`, or setting `certManager.enabled=false` (see [issue #310](https://github.com/knorrlabs/stoker-operator/issues/310)).
+- **The webhook was unreachable when the pod was created**, for example because the certificate wasn't ready yet or the controller was down. With the default `webhook.failurePolicy: Ignore`, Kubernetes then creates the pod without the sidecar. If you add your own NetworkPolicies in the controller namespace, keep ingress open on `webhook.port` (default `9443`) for the API server.
 - **The pod was created before the operator was installed.** The webhook only acts on pod creation.
 - **The annotation is missing or wrong.** The value of `stoker.io/inject` must be exactly `true`, in lowercase.
 - **The namespace isn't selected.** If you installed the chart with `webhook.namespaceSelector.requireLabel=true`, the namespace needs the label `stoker.io/injection=enabled`. With the default settings, every namespace except `kube-system` and `kube-node-lease` is selected.
@@ -81,6 +81,8 @@ For example: `admission webhook "pod-inject.stoker.io" denied the request: profi
    ```bash
    kubectl get certificate -n stoker-system
    ```
+
+   With `certManager.enabled=false` there is no Certificate. Check that the Secret in `webhook.certSecretName` exists and that `webhook.caBundle` is the CA that signed it.
 
 3. Check the webhook logs on both controller replicas, because either one can serve a request:
 

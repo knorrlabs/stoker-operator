@@ -41,7 +41,8 @@ spec:
           {{- if .Values.metrics.enabled }}
             - --metrics-bind-address=:{{ .Values.metrics.service.port }}
           {{- end }}
-          {{- if and .Values.webhook.enabled .Values.certManager.enabled }}
+          {{- if .Values.webhook.enabled }}
+            - --webhook-port={{ .Values.webhook.port | default 9443 }}
             - --webhook-cert-path=/etc/webhook-certs
           {{- end }}
             - --webhook-receiver-port={{ if .Values.webhookReceiver.enabled }}{{ .Values.webhookReceiver.port | default 9444 }}{{ else }}0{{ end }}
@@ -88,7 +89,7 @@ spec:
               name: webhook-rx
               protocol: TCP
           {{- end }}
-          {{- if not (or .Values.webhook.enabled .Values.webhookReceiver.enabled) }}
+          {{- if not (or .Values.metrics.enabled .Values.webhook.enabled .Values.webhookReceiver.enabled) }}
             []
           {{- end }}
           securityContext:
@@ -114,7 +115,7 @@ spec:
           volumeMounts:
             - mountPath: /tmp
               name: tmp
-            {{- if and .Values.webhook.enabled .Values.certManager.enabled }}
+            {{- if .Values.webhook.enabled }}
             - mountPath: /etc/webhook-certs
               name: cert
               readOnly: true
@@ -122,11 +123,11 @@ spec:
       volumes:
         - name: tmp
           emptyDir: {}
-        {{- if and .Values.webhook.enabled .Values.certManager.enabled }}
+        {{- if .Values.webhook.enabled }}
         - name: cert
           secret:
             defaultMode: 420
-            secretName: {{ include "stoker-operator.fullname" . }}-webhook-cert
+            secretName: {{ include "stoker-operator.webhookCertSecretName" . }}
         {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:

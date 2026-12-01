@@ -14,7 +14,8 @@
   [compatibility matrix](https://knorrlabs.github.io/stoker-operator/upgrading#kubernetes-version-compatibility)).
   Native sidecars need Kubernetes 1.29 or later.
 - Helm 3.8 or later
-- [cert-manager](https://cert-manager.io/) (when `certManager.enabled=true`)
+- [cert-manager](https://cert-manager.io/) (when `certManager.enabled=true`; otherwise set
+  `webhook.certSecretName` and `webhook.caBundle`)
 
 ## Installation
 

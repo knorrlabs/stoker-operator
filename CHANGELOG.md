@@ -8,11 +8,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
-Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, and GitHub push webhooks are supported. No CRD or chart changes.
+Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. No CRD changes.
 
 ### Fixed
 
 - **GitHub push webhooks work.** A push payload carries `refs/heads/<branch>`, which the receiver used to store verbatim, pinning the GatewaySync to a ref it could not resolve until the annotation was removed by hand. The receiver now shortens `refs/heads/x` and `refs/tags/x` to `x` for every payload format, and a push re-resolves only the ref the GatewaySync tracks: pushes to other branches or tags, and deleted refs, return `200` with `{"accepted": false}` and leave the CR unchanged. The controller also resolves an already stored fully qualified ref by its short name, so stuck CRs recover on upgrade (#309)
+- **Chart settings no longer break sidecar injection.** `webhook.port` is now passed to the controller as the new `--webhook-port` flag, so the webhook listens on the port the Service targets. With `networkPolicy.enabled`, the policy now allows the webhook port from any source and the receiver port when the receiver is enabled. With `certManager.enabled=false`, the new `webhook.certSecretName` and `webhook.caBundle` values supply your own certificate, and the render fails if either is missing. The chart also renders valid YAML with `webhook.enabled=false` and metrics enabled (#310)
 - **Orphan cleanup deletes only files Stoker synced.** Cleanup used to delete every file under a mapping's destination that was not in Git, including state Ignition writes itself, such as `config/local/`, `config/resources/local/` and `config/ignition/tags/valueStore.idb`. A destination that ended in `/` was not cleaned at all. The agent now records each sync's files in `.stoker-sync-manifest.json` in the gateway data directory, and deletes a file only if the previous sync wrote it and it is no longer in Git. Dry-run uses the same rule. The first sync after upgrading records the list and deletes nothing, so delete files removed from Git before the upgrade by hand once (#300, #304)
 - **An optional mapping whose source is gone is skipped.** If every file under a non-`required` mapping's `source` is deleted from git, the agent now leaves that mapping out of the plan instead of failing with `lstat ...: no such file or directory`. Nothing under its destination is deleted, so files it synced earlier stay on the gateway until you remove them. A `required: true` mapping still fails the sync (#305, fixes #301)
 - **Gateway status no longer lags up to 60 seconds.** The controller now reconciles when an agent writes its `stoker-status-{crName}` ConfigMap, so `AllGatewaysSynced`, `Ready` and the gateway metrics update as soon as a sync finishes instead of on the next periodic requeue (#306, fixes #302)
@@ -36,10 +37,6 @@ Status-latency and webhook-correctness release. A finished sync reaches the Gate
 - Release images are scanned with Trivy, and a release fails on fixable High or Critical vulnerabilities. A weekly scan covers the latest released images (#290)
 - Scan and release runs print a per-severity Trivy summary (#291)
 - Pull requests are labelled from their Conventional Commit title, which groups the generated release notes (#292)
-
-### Known issues
-
-- **Some chart values silently break sidecar injection:** `webhook.port`, `networkPolicy.enabled` and `certManager.enabled=false` ([#310](https://github.com/knorrlabs/stoker-operator/issues/310))
 
 ## [v0.8.4] - 2026-11-19
 
