@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -81,7 +82,7 @@ func (e *Engine) ExecutePlan(plan *SyncPlan) (*SyncResult, error) {
 
 	if plan.DryRun {
 		// Phase 2 (dry-run): Compute diff without writing to live.
-		diff, err := computeDryRunDiff(plan.StagingDir, plan.LiveDir, managedRoots, excludes)
+		diff, err := computeDryRunDiff(plan.StagingDir, plan.LiveDir, stagedFiles, managedRoots, excludes)
 		if err != nil {
 			return nil, fmt.Errorf("computing dry-run diff: %w", err)
 		}
@@ -98,12 +99,16 @@ func (e *Engine) ExecutePlan(plan *SyncPlan) (*SyncResult, error) {
 		result.FilesAdded = added
 		result.FilesModified = modified
 
-		// Orphan cleanup — only within managed roots.
-		deleted, err := cleanOrphans(plan.StagingDir, plan.LiveDir, managedRoots, excludes)
+		// Orphan cleanup: only files the previous sync wrote, within managed roots.
+		deleted, err := cleanOrphans(plan.LiveDir, stagedFiles, managedRoots, excludes)
 		if err != nil {
 			return nil, fmt.Errorf("cleaning orphans: %w", err)
 		}
 		result.FilesDeleted = deleted
+
+		if err := writeManifest(plan.LiveDir, stagedFiles); err != nil {
+			return nil, err
+		}
 	}
 
 	// Phase 3: Cleanup staging.
@@ -145,7 +150,7 @@ func stageSingleFile(m ResolvedMapping, stagingDir string, excludes []string, st
 		}
 	}
 
-	staged[filepath.ToSlash(m.Destination)] = true
+	staged[path.Clean(filepath.ToSlash(m.Destination))] = true
 	return nil
 }
 
@@ -232,7 +237,9 @@ func copyFileRaw(src, dst string) (bool, error) {
 func computeManagedRoots(mappings []ResolvedMapping) map[string]bool {
 	roots := make(map[string]bool)
 	for _, m := range mappings {
-		roots[filepath.ToSlash(m.Destination)] = true
+		// Clean so "config/" and "config" name the same root: the matchers
+		// below append "/" to the root, which a trailing slash would double (#300).
+		roots[path.Clean(filepath.ToSlash(m.Destination))] = true
 	}
 	return roots
 }
@@ -244,20 +251,6 @@ func isUnderManagedRoot(relPath string, managedRoots map[string]bool) bool {
 	relPath = filepath.ToSlash(relPath)
 	for root := range managedRoots {
 		if relPath == root || strings.HasPrefix(relPath, root+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-// isAncestorOfManagedRoot returns true if relPath is a strict parent directory
-// of any managed root. For example, "config" is an ancestor of
-// "config/resources/core". Used to allow traversal into parent directories
-// without treating them as managed (i.e. eligible for orphan deletion).
-func isAncestorOfManagedRoot(relPath string, managedRoots map[string]bool) bool {
-	relPath = filepath.ToSlash(relPath)
-	for root := range managedRoots {
-		if strings.HasPrefix(root, relPath+"/") {
 			return true
 		}
 	}
@@ -308,92 +301,43 @@ func mergeStagingToLive(stagingDir, liveDir string) (added, modified int, err er
 	return added, modified, err
 }
 
-// cleanOrphans removes files in live that are under managed roots but not in staging.
-func cleanOrphans(stagingDir, liveDir string, managedRoots map[string]bool, excludes []string) (int, error) {
+// cleanOrphans removes files the previous sync wrote (per its manifest) that
+// are no longer staged and still fall under a managed root. Files the sync never
+// wrote, such as gateway runtime state, are never deleted. Without a previous
+// manifest nothing is deleted.
+func cleanOrphans(liveDir string, staged, managedRoots map[string]bool, excludes []string) (int, error) {
 	deleted := 0
-
-	err := filepath.WalkDir(liveDir, func(livePath string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			if os.IsNotExist(walkErr) {
-				return nil
+	for _, rel := range orphanCandidates(readManifest(liveDir), staged, managedRoots, excludes) {
+		if !isRegularFileInTree(liveDir, rel) {
+			continue
+		}
+		livePath := filepath.Join(liveDir, filepath.FromSlash(rel))
+		if err := os.Remove(livePath); err != nil && !os.IsNotExist(err) {
+			return deleted, fmt.Errorf("removing orphan %s: %w", rel, err)
+		}
+		deleted++
+		// Remove now-empty parent directories up to the managed root boundary.
+		parentDir := filepath.Dir(livePath)
+		for {
+			parentRel, relErr := filepath.Rel(liveDir, parentDir)
+			if relErr != nil || !isUnderManagedRoot(filepath.ToSlash(parentRel), managedRoots) {
+				break
 			}
-			return walkErr
-		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return nil // skip symlinks
-		}
-
-		relPath, relErr := filepath.Rel(liveDir, livePath)
-		if relErr != nil {
-			return relErr
-		}
-		if relPath == "." {
-			return nil
-		}
-
-		// Skip protected and excluded paths.
-		if IsProtected(relPath) {
-			if d.IsDir() {
-				return filepath.SkipDir
+			entries, rdErr := os.ReadDir(parentDir)
+			if rdErr != nil || len(entries) > 0 {
+				break
 			}
-			return nil
-		}
-		if ShouldExclude(relPath, excludes) {
-			if d.IsDir() {
-				return filepath.SkipDir
+			if rmErr := os.Remove(parentDir); rmErr != nil {
+				break
 			}
-			return nil
+			parentDir = filepath.Dir(parentDir)
 		}
-
-		// Only clean within managed roots.
-		if !isUnderManagedRoot(relPath, managedRoots) {
-			if d.IsDir() {
-				// Traverse into parent directories of managed roots so we can
-				// reach nested managed subtrees (e.g. "config" → "config/resources/dev").
-				if isAncestorOfManagedRoot(relPath, managedRoots) {
-					return nil
-				}
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if d.IsDir() {
-			return nil
-		}
-
-		// Check if this file exists in staging.
-		stagingPath := filepath.Join(stagingDir, relPath)
-		if _, err := os.Lstat(stagingPath); os.IsNotExist(err) {
-			if removeErr := os.Remove(livePath); removeErr != nil && !os.IsNotExist(removeErr) {
-				return fmt.Errorf("removing orphan %s: %w", relPath, removeErr)
-			}
-			deleted++
-			// Remove now-empty parent directories up to the managed root boundary.
-			parentDir := filepath.Dir(livePath)
-			for {
-				parentRel, relErr := filepath.Rel(liveDir, parentDir)
-				if relErr != nil || !isUnderManagedRoot(filepath.ToSlash(parentRel), managedRoots) {
-					break
-				}
-				entries, rdErr := os.ReadDir(parentDir)
-				if rdErr != nil || len(entries) > 0 {
-					break
-				}
-				if rmErr := os.Remove(parentDir); rmErr != nil {
-					break
-				}
-				parentDir = filepath.Dir(parentDir)
-			}
-		}
-		return nil
-	})
-
-	return deleted, err
+	}
+	return deleted, nil
 }
 
 // computeDryRunDiff compares staging against live to produce a diff without writing.
-func computeDryRunDiff(stagingDir, liveDir string, managedRoots map[string]bool, excludes []string) (*DryRunDiff, error) {
+func computeDryRunDiff(stagingDir, liveDir string, staged, managedRoots map[string]bool, excludes []string) (*DryRunDiff, error) {
 	diff := &DryRunDiff{}
 
 	// Find added and modified files.
@@ -425,55 +369,11 @@ func computeDryRunDiff(stagingDir, liveDir string, managedRoots map[string]bool,
 		return nil, err
 	}
 
-	// Find deleted files (in live under managed roots but not in staging).
-	err = filepath.WalkDir(liveDir, func(livePath string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			if os.IsNotExist(walkErr) {
-				return nil
-			}
-			return walkErr
+	// Deleted files follow the same rule as cleanOrphans.
+	for _, rel := range orphanCandidates(readManifest(liveDir), staged, managedRoots, excludes) {
+		if isRegularFileInTree(liveDir, rel) {
+			diff.Deleted = append(diff.Deleted, rel)
 		}
-		if d.Type()&fs.ModeSymlink != 0 {
-			return nil // skip symlinks
-		}
-
-		relPath, relErr := filepath.Rel(liveDir, livePath)
-		if relErr != nil {
-			return relErr
-		}
-		if relPath == "." {
-			return nil
-		}
-
-		if IsProtected(relPath) || ShouldExclude(relPath, excludes) {
-			if d.IsDir() {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if !isUnderManagedRoot(relPath, managedRoots) {
-			if d.IsDir() {
-				// Traverse into parent directories of managed roots so we can
-				// reach nested managed subtrees (e.g. "config" → "config/resources/dev").
-				if isAncestorOfManagedRoot(relPath, managedRoots) {
-					return nil
-				}
-				return filepath.SkipDir
-			}
-			return nil
-		}
-
-		if d.IsDir() {
-			return nil
-		}
-
-		stagingPath := filepath.Join(stagingDir, relPath)
-		if _, err := os.Lstat(stagingPath); os.IsNotExist(err) {
-			diff.Deleted = append(diff.Deleted, filepath.ToSlash(relPath))
-		}
-		return nil
-	})
-
-	return diff, err
+	}
+	return diff, nil
 }

@@ -10,6 +10,8 @@ import (
 // hardcodedExcludes are always enforced regardless of user config.
 var hardcodedExcludes = []string{
 	"**/.sync-staging/**",
+	".stoker-sync-manifest.json",
+	".stoker-sync-manifest.json.tmp",
 }
 
 // protectedPatterns are paths in the destination that must never be deleted or overwritten.
