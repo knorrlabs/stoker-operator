@@ -28,10 +28,13 @@ type fakeGitClient struct {
 	result git.Result
 	err    error
 	calls  int
+	// lastRef is the ref passed to the most recent LsRemote call.
+	lastRef string
 }
 
-func (f *fakeGitClient) LsRemote(_ context.Context, _, _ string, _ transport.AuthMethod) (git.Result, error) {
+func (f *fakeGitClient) LsRemote(_ context.Context, _, ref string, _ transport.AuthMethod) (git.Result, error) {
 	f.calls++
+	f.lastRef = ref
 	return f.result, f.err
 }
 
@@ -324,6 +327,33 @@ var _ = Describe("GatewaySync Controller", func() {
 			Expect(k8sClient.Get(ctx, nn, updated)).To(Succeed())
 			Expect(updated.Annotations).NotTo(HaveKey(stokertypes.AnnotationRequestedRef),
 				"requested-ref annotation should be cleared once spec.git.ref matches (v-prefix normalized)")
+		})
+
+		It("should resolve and clear a fully qualified requested-ref annotation", func() {
+			// An older receiver stored a GitHub push event's "refs/heads/main"
+			// verbatim, which ls-remote could never match (#309).
+			cr := &stokerv1alpha1.GatewaySync{}
+			Expect(k8sClient.Get(ctx, nn, cr)).To(Succeed())
+			if cr.Annotations == nil {
+				cr.Annotations = make(map[string]string)
+			}
+			cr.Annotations[stokertypes.AnnotationRequestedRef] = "refs/heads/main"
+			Expect(k8sClient.Update(ctx, cr)).To(Succeed())
+
+			gitClient := &fakeGitClient{result: git.Result{Commit: "deadbeef", Ref: "main"}}
+			r := newReconciler(gitClient)
+
+			// Reconcile 1 adds the finalizer; reconcile 2 resolves the ref.
+			for range 2 {
+				_, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			Expect(gitClient.lastRef).To(Equal("main"), "ls-remote must get the short ref name")
+			updated := &stokerv1alpha1.GatewaySync{}
+			Expect(k8sClient.Get(ctx, nn, updated)).To(Succeed())
+			Expect(updated.Annotations).NotTo(HaveKey(stokertypes.AnnotationRequestedRef),
+				"refs/heads/main matches spec.git.ref main, so the override must be cleared")
 		})
 
 		It("should set error condition when ref resolution fails", func() {

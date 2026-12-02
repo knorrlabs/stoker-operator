@@ -133,7 +133,7 @@ The controller can optionally run an HTTP server on port 9444 that accepts webho
 POST /webhook/{namespace}/{crName}
 ```
 
-The receiver auto-detects the payload format (GitHub release, ArgoCD, Kargo, or generic `{"ref": "..."}`). GitHub push events are not supported yet ([issue #309](https://github.com/knorrlabs/stoker-operator/issues/309)). It then sets the `stoker.io/requested-ref`, `stoker.io/requested-at`, and `stoker.io/requested-by` annotations on the GatewaySync. The controller's reconciliation predicate picks up the annotation change and triggers an immediate sync.
+The receiver auto-detects the payload format (GitHub release, ArgoCD, Kargo, or generic `{"ref": "..."}`). It also accepts GitHub push events for the branch the GatewaySync tracks, and ignores pushes to other branches. It then sets the `stoker.io/requested-ref`, `stoker.io/requested-at`, and `stoker.io/requested-by` annotations on the GatewaySync. The controller's reconciliation predicate picks up the annotation change and triggers an immediate sync.
 
 Since the release after v0.8.4, the receiver refreshes `stoker.io/requested-at` on every request, so a webhook that repeats the current branch name still makes the controller re-resolve the branch. In v0.8.4 and earlier, a repeated ref does not trigger a new resolve.
 

@@ -8,10 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
-Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, and orphan cleanup no longer deletes files that Ignition writes itself. No CRD or chart changes.
+Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, and GitHub push webhooks are supported. No CRD or chart changes.
 
 ### Fixed
 
+- **GitHub push webhooks work.** A push payload carries `refs/heads/<branch>`, which the receiver used to store verbatim, pinning the GatewaySync to a ref it could not resolve until the annotation was removed by hand. The receiver now shortens `refs/heads/x` and `refs/tags/x` to `x` for every payload format, and a push re-resolves only the ref the GatewaySync tracks: pushes to other branches or tags, and deleted refs, return `200` with `{"accepted": false}` and leave the CR unchanged. The controller also resolves an already stored fully qualified ref by its short name, so stuck CRs recover on upgrade (#309)
 - **Orphan cleanup deletes only files Stoker synced.** Cleanup used to delete every file under a mapping's destination that was not in Git, including state Ignition writes itself, such as `config/local/`, `config/resources/local/` and `config/ignition/tags/valueStore.idb`. A destination that ended in `/` was not cleaned at all. The agent now records each sync's files in `.stoker-sync-manifest.json` in the gateway data directory, and deletes a file only if the previous sync wrote it and it is no longer in Git. Dry-run uses the same rule. The first sync after upgrading records the list and deletes nothing, so delete files removed from Git before the upgrade by hand once (#300, #304)
 - **An optional mapping whose source is gone is skipped.** If every file under a non-`required` mapping's `source` is deleted from git, the agent now leaves that mapping out of the plan instead of failing with `lstat ...: no such file or directory`. Nothing under its destination is deleted, so files it synced earlier stay on the gateway until you remove them. A `required: true` mapping still fails the sync (#305, fixes #301)
 - **Gateway status no longer lags up to 60 seconds.** The controller now reconciles when an agent writes its `stoker-status-{crName}` ConfigMap, so `AllGatewaysSynced`, `Ready` and the gateway metrics update as soon as a sync finishes instead of on the next periodic requeue (#306, fixes #302)
@@ -38,7 +39,6 @@ Status-latency and webhook-correctness release. A finished sync reaches the Gate
 
 ### Known issues
 
-- **GitHub push events are not supported by the webhook receiver** and pin the CR to an unresolvable ref: a push payload carries `refs/heads/<branch>`, which the controller cannot resolve, and the requested ref overrides `spec.git.ref` until you remove it with `kubectl annotate gs <name> stoker.io/requested-ref-` ([#309](https://github.com/knorrlabs/stoker-operator/issues/309))
 - **Some chart values silently break sidecar injection:** `webhook.port`, `networkPolicy.enabled` and `certManager.enabled=false` ([#310](https://github.com/knorrlabs/stoker-operator/issues/310))
 
 ## [v0.8.4] - 2026-11-19

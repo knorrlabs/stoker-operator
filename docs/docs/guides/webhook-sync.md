@@ -52,7 +52,7 @@ The Helm chart disables the webhook receiver by default.
 The controller runs an HTTP server (port 9444) that accepts webhook payloads. When a payload arrives:
 
 1. The receiver validates auth: when HMAC or a bearer token is configured, the request must pass at least one of them.
-2. The receiver extracts the ref from the payload (it auto-detects the format).
+2. The receiver extracts the ref from the payload (it auto-detects the format) and shortens a fully qualified ref, such as `refs/heads/main` or `refs/tags/v2.0.0`, to its name (`main`, `v2.0.0`).
 3. The receiver annotates the GatewaySync CR with the requested ref.
 4. The annotation change triggers a reconcile. The controller resolves the ref and writes the commit to `stoker-metadata-{crName}`, and each agent applies it within a few seconds.
 
@@ -137,6 +137,26 @@ The receiver auto-detects the payload format. No configuration is needed. It rea
 
 The receiver accepts every release event, whatever its `action` (`created`, `edited`, `deleted`, `prereleased`, and so on). A draft release whose tag does not exist yet fails ref resolution.
 
+### GitHub push
+
+Detected by the `X-GitHub-Event: push` header, or by a payload with `ref`, `before`, `after` and `repository` or `pusher`:
+
+```json
+{
+  "ref": "refs/heads/main",
+  "before": "6113728f27ae82c7b1a177c8d03f9e96e0adf246",
+  "after": "59b20b8d5c6ff8d09518454d4dd8b7a30f095ab5",
+  "repository": { "full_name": "example/ignition-config" }
+}
+```
+
+A push only re-resolves the ref the GatewaySync already tracks. It never switches the CR to another branch or tag. The receiver acts on a push only when its branch or tag matches `spec.git.ref`, and answers `200` with `{"accepted": false, "reason": "..."}` without touching the CR when:
+
+- the push is to a branch or tag other than `spec.git.ref`
+- the push deleted the branch or tag (`"deleted": true`)
+
+To move a CR to a new tag, use **Releases** or a generic payload.
+
 ### ArgoCD notification
 
 ```json
@@ -175,7 +195,9 @@ Any system can trigger a sync by sending:
 }
 ```
 
-`ref` must be a tag name, a branch name without the `refs/heads/` prefix, or a full 40-character commit SHA. Short SHAs are not resolved.
+`ref` must be a tag name, a branch name, or a full 40-character commit SHA. A `refs/heads/` or `refs/tags/` prefix is removed. Short SHAs are not resolved.
+
+Unlike a push, a generic payload switches the CR to the ref it names.
 
 ## Authentication
 
@@ -225,20 +247,12 @@ If neither HMAC nor a bearer token is configured, anyone who can reach the endpo
 2. Set **Payload URL** to `https://stoker.example.com/webhook/{namespace}/{crName}`.
 3. Set **Content type** to `application/json`.
 4. Set **Secret** to the HMAC key stored in your `webhook-hmac` Secret.
-5. Choose **Let me select individual events** and select only **Releases**.
+5. Choose **Let me select individual events** and select **Releases** (to deploy each new tag) or **Pushes** (to re-sync the branch in `spec.git.ref` whenever it changes; pushes to other branches are ignored).
 6. Click **Add webhook**.
 
 GitHub sends a `ping` event when you add the webhook. It has no ref, so the receiver returns `400`. That failed delivery is expected.
 
-:::warning Push events are not supported yet
-Do not select **Pushes**. A push payload sends `ref: refs/heads/<branch>`, which Stoker cannot resolve yet, and the requested ref then overrides the CR's ref until you remove it. See [issue #309](https://github.com/knorrlabs/stoker-operator/issues/309). To sync a branch on push, send a [generic payload](#generic) with the short branch name from CI, or rely on polling.
-
-If a webhook already set a ref that cannot be resolved, remove the override:
-
-```bash
-kubectl annotate gs <name> -n <namespace> stoker.io/requested-ref-
-```
-:::
+A webhook stored by Stoker v0.8.4 or earlier may hold a fully qualified ref such as `refs/heads/main`. The controller now resolves it by its short name, so no manual cleanup is needed.
 
 ### Test the webhook
 

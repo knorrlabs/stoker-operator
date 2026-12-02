@@ -118,7 +118,7 @@ The webhook injects the agent sidecar into pods with annotation `stoker.io/injec
 | `webhookReceiver.ingress.hosts` | list | `[]` | List of `{host, paths[]}` entries. Each path requires `path` and `pathType`. |
 | `webhookReceiver.ingress.tls` | list | `[]` | TLS configuration: list of `{secretName, hosts[]}` entries. |
 
-The push receiver accepts `POST /webhook/{namespace}/{crName}` and auto-detects the payload format from GitHub releases, ArgoCD notifications, Kargo promotions, or generic `{"ref": "..."}` bodies. GitHub push events are not supported yet ([issue #309](https://github.com/knorrlabs/stoker-operator/issues/309)). If both HMAC and bearer token are configured, either method can authorize a request.
+The push receiver accepts `POST /webhook/{namespace}/{crName}` and auto-detects the payload format from GitHub releases, ArgoCD notifications, Kargo promotions, or generic `{"ref": "..."}` bodies. GitHub push events re-sync the branch the GatewaySync tracks; pushes to other branches are ignored. If both HMAC and bearer token are configured, either method can authorize a request.
 
 :::warning
 When enabled without any auth, any client that can reach the endpoint can trigger a reconcile. Configure `hmac` (GitHub-style) or `token` (bearer token, for Kargo and other CI/CD systems) for production use.

@@ -496,8 +496,10 @@ func (r *GatewaySyncReconciler) resolveRef(ctx context.Context, gs *stokerv1alph
 	ref := gs.Spec.Git.Ref
 
 	// Check for webhook-requested ref override
+	// A fully qualified value ("refs/heads/main") may have been stored by an
+	// older receiver; resolve it by its short name (#309).
 	if requested, ok := gs.Annotations[stokertypes.AnnotationRequestedRef]; ok && requested != "" {
-		ref = requested
+		ref = git.ShortRef(requested)
 	}
 
 	// A webhook request not yet resolved must reach ls-remote even when the ref
@@ -913,13 +915,13 @@ func (r *GatewaySyncReconciler) requeueInterval(gs *stokerv1alpha1.GatewaySync) 
 // pinning the controller to an old ref if a future webhook fails to fire.
 //
 // Comparison uses "v"-prefix normalization so "v2.2.3" (git tag) matches "2.2.3"
-// (values.yaml convention).
+// (values.yaml convention), and ignores a "refs/heads/" or "refs/tags/" prefix.
 func (r *GatewaySyncReconciler) clearRequestedRefIfCaughtUp(ctx context.Context, req ctrl.Request, gs *stokerv1alpha1.GatewaySync) {
 	annRef, ok := gs.Annotations[stokertypes.AnnotationRequestedRef]
 	if !ok || annRef == "" {
 		return
 	}
-	if strings.TrimPrefix(annRef, "v") != strings.TrimPrefix(gs.Spec.Git.Ref, "v") {
+	if strings.TrimPrefix(git.ShortRef(annRef), "v") != strings.TrimPrefix(git.ShortRef(gs.Spec.Git.Ref), "v") {
 		return
 	}
 	log := logf.FromContext(ctx)

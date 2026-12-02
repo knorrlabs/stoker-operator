@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -18,6 +19,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 
 	stokerv1alpha1 "github.com/knorrlabs/stoker-operator/api/v1alpha1"
+	"github.com/knorrlabs/stoker-operator/internal/git"
 	stokertypes "github.com/knorrlabs/stoker-operator/pkg/types"
 )
 
@@ -26,6 +28,12 @@ const (
 
 	// SourceGeneric is the source identifier for generic webhook payloads.
 	SourceGeneric = "generic"
+
+	// SourceGitHubPush is the source identifier for GitHub push events.
+	SourceGitHubPush = "github-push"
+
+	// githubEventHeader names the GitHub event type of a delivery.
+	githubEventHeader = "X-GitHub-Event"
 )
 
 // Receiver is an HTTP server that receives webhook payloads and annotates
@@ -97,8 +105,19 @@ func (rv *Receiver) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Parse ref from payload (auto-detect format)
-	ref, source := parsePayload(body)
+	// Parse ref from payload (auto-detect format). GitHub push events are
+	// detected first: their "ref" is fully qualified and they must only
+	// refresh the ref the CR already tracks (#309).
+	// Fully qualified refs ("refs/heads/x", "refs/tags/x") are shortened to
+	// "x", the form spec.git.ref and the git clients resolve.
+	push, isPush := parsePushEvent(r.Header.Get(githubEventHeader), body)
+	var ref, source string
+	if isPush {
+		ref, source = push.Ref, SourceGitHubPush
+	} else {
+		ref, source = parsePayload(body)
+	}
+	ref = git.ShortRef(ref)
 	if ref == "" {
 		webhookReceiverRequestsTotal.WithLabelValues("unknown", "400").Inc()
 		http.Error(w, `{"error":"no ref found in payload"}`, http.StatusBadRequest)
@@ -113,6 +132,22 @@ func (rv *Receiver) handleWebhook(w http.ResponseWriter, r *http.Request) {
 		webhookReceiverRequestsTotal.WithLabelValues(source, "404").Inc()
 		http.Error(w, "not found", http.StatusNotFound)
 		return
+	}
+
+	// A push never changes which ref the CR tracks: pushes to other branches,
+	// other tags and deleted refs are acknowledged with 200 and ignored, so
+	// GitHub records the delivery as successful.
+	if isPush {
+		if reason := push.ignoreReason(gs.Spec.Git.Ref); reason != "" {
+			log.V(1).Info("webhook ignored", "namespace", namespace, "cr", crName, "ref", push.Ref, "reason", reason)
+			webhookReceiverRequestsTotal.WithLabelValues(source, "200").Inc()
+			writeJSON(w, http.StatusOK, map[string]any{
+				"accepted": false,
+				"ref":      push.Ref,
+				"reason":   reason,
+			})
+			return
+		}
 	}
 
 	// A repeated ref still annotates the CR: requested-at changes, which
@@ -167,6 +202,57 @@ func (rv *Receiver) authorize(r *http.Request, body []byte) bool {
 		}
 	}
 	return false
+}
+
+// pushEvent is the part of a GitHub push event payload the receiver uses.
+type pushEvent struct {
+	// Ref is the fully qualified ref pushed, e.g. "refs/heads/main".
+	Ref string `json:"ref"`
+	// Deleted is true when the push deleted the ref.
+	Deleted bool `json:"deleted"`
+}
+
+// parsePushEvent reports whether a delivery is a GitHub push event, either by
+// its X-GitHub-Event header or, when the header is missing (e.g. a relay that
+// drops headers), by its payload shape: "ref" together with "before", "after"
+// and "repository" or "pusher". A plain {"ref": "..."} is not a push.
+func parsePushEvent(eventHeader string, body []byte) (pushEvent, bool) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return pushEvent{}, false
+	}
+	if eventHeader != "push" {
+		_, hasRef := raw["ref"]
+		_, hasBefore := raw["before"]
+		_, hasAfter := raw["after"]
+		_, hasRepo := raw["repository"]
+		_, hasPusher := raw["pusher"]
+		if !hasRef || !hasBefore || !hasAfter || (!hasRepo && !hasPusher) {
+			return pushEvent{}, false
+		}
+	}
+	var ev pushEvent
+	if err := json.Unmarshal(body, &ev); err != nil {
+		// Header says push but the fields have unexpected types: treat it as
+		// a push with no ref so the handler rejects it.
+		return pushEvent{}, true
+	}
+	return ev, true
+}
+
+// ignoreReason returns why a push should not trigger a sync of a CR that
+// tracks trackedRef, or "" when it should. Only a push to the tracked branch
+// or tag counts; a push never redirects the CR to another ref.
+func (p pushEvent) ignoreReason(trackedRef string) string {
+	switch {
+	case p.Deleted:
+		return "ref deleted"
+	case !strings.HasPrefix(p.Ref, "refs/heads/") && !strings.HasPrefix(p.Ref, "refs/tags/"):
+		return fmt.Sprintf("unsupported ref %q", p.Ref)
+	case git.ShortRef(p.Ref) != git.ShortRef(trackedRef):
+		return fmt.Sprintf("push to %q does not match tracked ref %q", p.Ref, trackedRef)
+	}
+	return ""
 }
 
 // parsePayload auto-detects the payload format and extracts the ref.

@@ -117,3 +117,35 @@ func TestMatchRef_NotFound(t *testing.T) {
 		t.Fatal("expected error for nonexistent ref")
 	}
 }
+
+func TestShortRef(t *testing.T) {
+	tests := map[string]string{
+		"refs/heads/main":         "main",
+		"refs/heads/feature/x":    "feature/x",
+		"refs/tags/v1.0.0":        "v1.0.0",
+		"main":                    "main",
+		"v1.0.0":                  "v1.0.0",
+		"refs/notes/commits":      "refs/notes/commits",
+		"refs/heads/refs/heads/x": "refs/heads/x",
+		"":                        "",
+	}
+	for in, want := range tests {
+		if got := ShortRef(in); got != want {
+			t.Errorf("ShortRef(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestMatchRef_ShortRefOfQualifiedBranch(t *testing.T) {
+	commitHash := "abcdef1234567890abcdef1234567890abcdef12"
+	ar := newAdvRefs(map[string]string{"refs/heads/main": commitHash}, nil)
+
+	// A push event's "refs/heads/main" resolves once shortened (#309).
+	res, err := matchRef(ar, ShortRef("refs/heads/main"), "https://example.com/repo.git")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if res.Commit != commitHash || res.Ref != "main" {
+		t.Errorf("got %+v, want commit %s ref main", res, commitHash)
+	}
+}
