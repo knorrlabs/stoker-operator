@@ -116,8 +116,8 @@ kubectl port-forward -n stoker-system svc/stoker-stoker-operator-webhook-receive
 
 This Service name assumes the release name `stoker`.
 
-:::warning NetworkPolicy blocks the receiver
-If you set `networkPolicy.enabled: true`, the chart's NetworkPolicy admits only metrics traffic to the controller pods, so webhook requests on port 9444 are dropped. Add your own NetworkPolicy that lets your ingress controller reach port 9444 on the controller pods. See [issue #310](https://github.com/knorrlabs/stoker-operator/issues/310).
+:::note NetworkPolicy
+With `networkPolicy.enabled: true`, the chart's NetworkPolicy allows the receiver port from any source while `webhookReceiver.enabled` is true. To admit only your ingress controller, add a stricter NetworkPolicy of your own.
 :::
 
 ## Payload formats

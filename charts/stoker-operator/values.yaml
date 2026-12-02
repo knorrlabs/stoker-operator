@@ -130,11 +130,11 @@ grafanaDashboard:
   # -- Annotations for the dashboard ConfigMap.
   annotations: {}
 
-# -- NetworkPolicy for the controller pods. Leave disabled. It allows ingress
-# ONLY to the metrics port, from namespaces labeled `metrics: enabled`, so it
-# also denies API server calls to the injection webhook (9443) and receiver
-# traffic (9444). On CNIs that enforce policy for API server traffic this
-# breaks sidecar injection. See https://github.com/knorrlabs/stoker-operator/issues/310
+# -- NetworkPolicy for the controller pods. Allows the metrics port from
+# namespaces labeled `metrics: enabled`, the webhook port (`webhook.port`)
+# from any source because API server source IPs vary by distribution, and the
+# receiver port (`webhookReceiver.port`) from any source when the receiver is
+# enabled. All other ingress is denied.
 networkPolicy:
   # -- Create a NetworkPolicy for the controller. Leave false (see above).
   enabled: false
@@ -145,10 +145,18 @@ networkPolicy:
 webhook:
   # -- Enable the MutatingWebhookConfiguration and webhook Service.
   enabled: true
-  # -- Do not change. Container port and Service target port for the injection
-  # webhook; the controller always listens on 9443, so any other value breaks
-  # injection. See https://github.com/knorrlabs/stoker-operator/issues/310
+  # -- Port the webhook server listens on in the controller container. Passed
+  # to the controller as `--webhook-port` and used as the Service targetPort.
   port: 9443
+  # -- Name of an existing `kubernetes.io/tls` Secret (keys `tls.crt` and
+  # `tls.key`) in the release namespace that holds the webhook serving
+  # certificate. Required when `certManager.enabled` is false. The certificate
+  # must be valid for `<fullname>-webhook-service.<namespace>.svc`.
+  certSecretName: ""
+  # -- Base64-encoded PEM CA bundle that signed the certificate in
+  # `certSecretName`, set as the webhook `caBundle`. Required when
+  # `certManager.enabled` is false.
+  caBundle: ""
   # -- How the API server reacts when the webhook is unreachable.
   # `Ignore` (default) fails open: pod creation succeeds without the agent
   # sidecar, so a gateway can start silently unsynced. `Fail` fails closed and
@@ -186,11 +194,9 @@ rbac:
 # Requires cert-manager to be installed in the cluster.
 certManager:
   # -- Create a self-signed Issuer and Certificate for webhook TLS.
-  # Requires cert-manager to be installed in the cluster. Keep true while
-  # webhook.enabled is true: the chart cannot mount your own certificate or
-  # set a caBundle, so with false the API server cannot call the webhook and
-  # pods are admitted without the agent sidecar.
-  # See https://github.com/knorrlabs/stoker-operator/issues/310
+  # Requires cert-manager to be installed in the cluster. When false and
+  # `webhook.enabled` is true, set `webhook.certSecretName` and
+  # `webhook.caBundle`, or the render fails.
   enabled: true
 
 # -- Controller configuration.

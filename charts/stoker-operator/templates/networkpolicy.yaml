@@ -20,4 +20,17 @@ spec:
       ports:
         - port: {{ .Values.metrics.service.port }}
           protocol: TCP
+    {{- if .Values.webhook.enabled }}
+    # Admission webhook calls come from the API server, whose source IPs vary
+    # by distribution, so this port is open to all sources.
+    - ports:
+        - port: {{ .Values.webhook.port | default 9443 }}
+          protocol: TCP
+    {{- end }}
+    {{- if .Values.webhookReceiver.enabled }}
+    # Push events arrive from ingress controllers or in-cluster CI/CD.
+    - ports:
+        - port: {{ .Values.webhookReceiver.port | default 9444 }}
+          protocol: TCP
+    {{- end }}
 {{- end }}

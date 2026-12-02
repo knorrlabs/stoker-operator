@@ -17,6 +17,9 @@ webhooks:
         name: {{ include "stoker-operator.fullname" . }}-webhook-service
         namespace: {{ .Release.Namespace }}
         path: /mutate-v1-pod
+      {{- if not .Values.certManager.enabled }}
+      caBundle: {{ include "stoker-operator.validateWebhookTLS" . }}{{ .Values.webhook.caBundle }}
+      {{- end }}
     failurePolicy: {{ .Values.webhook.failurePolicy }}
     matchPolicy: Equivalent
     reinvocationPolicy: IfNeeded

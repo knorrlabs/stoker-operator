@@ -63,3 +63,25 @@ Container image.
 {{- $tag := default .Chart.AppVersion .Values.image.tag -}}
 {{ .Values.image.repository }}:{{ $tag }}
 {{- end }}
+
+{{/*
+Fails the render when the webhook is enabled without cert-manager and the
+user-supplied certificate settings are incomplete.
+*/}}
+{{- define "stoker-operator.validateWebhookTLS" -}}
+{{- if and .Values.webhook.enabled (not .Values.certManager.enabled) (or (not .Values.webhook.certSecretName) (not .Values.webhook.caBundle)) -}}
+{{- fail "webhook.enabled=true with certManager.enabled=false requires both webhook.certSecretName (a TLS Secret with tls.crt and tls.key) and webhook.caBundle (the base64-encoded PEM CA that signed it). Set both, enable cert-manager, or set webhook.enabled=false." -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+Name of the Secret holding the webhook serving certificate.
+*/}}
+{{- define "stoker-operator.webhookCertSecretName" -}}
+{{- include "stoker-operator.validateWebhookTLS" . -}}
+{{- if .Values.certManager.enabled -}}
+{{ include "stoker-operator.fullname" . }}-webhook-cert
+{{- else -}}
+{{ .Values.webhook.certSecretName }}
+{{- end -}}
+{{- end }}
