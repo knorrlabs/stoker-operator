@@ -1,14 +1,14 @@
 ---
 sidebar_position: 3
 title: Upgrading
-description: Move Stoker between versions safely, including the CRD-on-helm-upgrade footgun, why upgrading the controller does not upgrade the running agents, and the Kubernetes compatibility matrix.
+description: Move Stoker between versions safely, including the one-time CRD ownership migration, why upgrading the controller does not upgrade the running agents, and the Kubernetes compatibility matrix.
 ---
 
 # Upgrading
 
 Most Stoker upgrades are a single `helm upgrade`. Three behaviours need explicit steps:
 
-- **`helm upgrade` never updates the `GatewaySync` CRD.** Helm only installs CRDs from a chart's `crds/` directory on first install. A CRD schema change between versions is silently skipped unless you apply it by hand.
+- **The chart manages the `GatewaySync` CRD as a regular resource.** With `crds.enabled=true` (the default), `helm upgrade` applies the CRD schema baked into the target chart version, so there is no manual CRD step. Releases installed from an older chart, which shipped the CRD in `crds/`, need a [one-time ownership migration](#one-time-migration-helm-takes-ownership-of-the-crd) on their first upgrade.
 - **Upgrading the controller does not upgrade the running agents.** The `stoker-agent` sidecar is injected at gateway-pod creation, so an already-running gateway keeps its old agent image until its pod is recreated, even after the controller is on the new version and `GatewaySync` reports `Ready`.
 - **Each release builds against a specific Kubernetes client version**, which sets the API-server versions it officially supports.
 
@@ -61,15 +61,15 @@ Use this for any patch bump inside a minor (for example `0.6.0` to `0.6.1`).
      -n stoker-system --version <target-version>
    ```
 
-3. **Apply CRD changes by hand if the CRD changed.** `helm upgrade` does not touch `crds/`, so a `GatewaySync` schema change is skipped silently. Check the CHANGELOG for a CRD change between your versions. If there is one, pull the chart and apply the CRD directly:
+3. **Check the CRD.** With `crds.enabled=true`, step 2 already applied the target version's `GatewaySync` schema, so there is nothing to do. Two cases still need a manual step:
 
-   ```bash
-   helm pull oci://ghcr.io/knorrlabs/charts/stoker-operator \
-     --version <target-version> --untar
-   kubectl apply -f stoker-operator/crds/
-   ```
+   - **First upgrade from a chart that shipped `crds/`:** Helm refuses to adopt the existing CRD until it carries Helm ownership metadata. See the [one-time migration](#one-time-migration-helm-takes-ownership-of-the-crd).
+   - **`crds.enabled=false`:** you manage the CRD out of band, so apply the target version's CRD yourself when the CHANGELOG notes a CRD change:
 
-   `0.6.0` to `0.6.1` has **no** CRD change, so this step is a no-op for that bump. When a release does change the CRD, its CHANGELOG entry says so.
+     ```bash
+     kubectl apply --server-side -f \
+       https://raw.githubusercontent.com/knorrlabs/stoker-operator/v<target-version>/config/crd/bases/stoker.io_gatewaysyncs.yaml
+     ```
 
 4. **Verify the rollout.** Confirm the controller is healthy and every `GatewaySync` returns to `Ready` / synced:
 
@@ -81,6 +81,44 @@ Use this for any patch bump inside a minor (for example `0.6.0` to `0.6.1`).
    See [Troubleshooting](./reference/troubleshooting.md) if a `GatewaySync` does not return to `Ready`.
 
    A `Ready` `GatewaySync` here confirms the **controller** upgrade only. The agent sidecars in already-running gateways are still on the old version. See [Updating the agent sidecars](#updating-the-agent-sidecars).
+
+## One-time migration: Helm takes ownership of the CRD
+
+Older chart versions shipped the CRD in the Helm-special `crds/` directory, which Helm installs once and never tracks. Current charts render it from `templates/`, so on the first `helm upgrade` from an older release Helm finds an existing CRD it does not own and fails with `invalid ownership metadata`.
+
+Check whether the live CRD is already Helm-owned:
+
+```bash
+kubectl get crd gatewaysyncs.stoker.io \
+  -o jsonpath='{.metadata.labels.app\.kubernetes\.io/managed-by}{"\n"}'
+```
+
+If that prints `Helm`, skip this section. Otherwise pick one of the following.
+
+**Helm 3.17 or newer:** let Helm adopt the CRD during the upgrade.
+
+```bash
+helm upgrade stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
+  -n stoker-system --version <target-version> --take-ownership
+```
+
+**Any Helm version:** add the ownership metadata first, then upgrade normally. Use your release name and namespace:
+
+```bash
+kubectl annotate crd gatewaysyncs.stoker.io --overwrite \
+  meta.helm.sh/release-name=stoker \
+  meta.helm.sh/release-namespace=stoker-system
+kubectl label crd gatewaysyncs.stoker.io --overwrite \
+  app.kubernetes.io/managed-by=Helm
+```
+
+Either way the upgrade then applies the new schema, and later upgrades need no CRD step. Existing `GatewaySync` resources are untouched.
+
+**Keeping the CRD out of Helm.** If a cluster admin, a GitOps repo, or a separate release owns the CRD, set `crds.enabled=false` instead. The chart then renders no CRD, the migration does not apply, and you apply CRD changes yourself (see step 3 above).
+
+:::note Uninstall
+`crds.keep=true` (the default) annotates the CRD with `helm.sh/resource-policy: keep`, so `helm uninstall` leaves the CRD, and every `GatewaySync` in the cluster, in place. Delete the CRD by hand only if you mean to delete all of them.
+:::
 
 ## Updating the agent sidecars
 
@@ -117,7 +155,7 @@ A minor bump (for example `0.7.x` to `0.8.x`) may break things. Run this checkli
 
 - [ ] **Read the CHANGELOG** for every `!`, `### Removed`, and `### Breaking` entry between your version and the target.
 - [ ] **Confirm no removed config keys or annotations are in use.** For example, `0.6.0` removed the `stoker.io/agent-image` pod annotation; pods that still set it are admitted without error, but the annotation is ignored. Move the image into the CR's `spec.agent.image`, or set the chart's `agentImage.repository` and `agentImage.tag`, which the chart writes to the controller's `DEFAULT_AGENT_IMAGE`.
-- [ ] **Apply any CRD schema change** (see step 3 above). `helm upgrade` will not do it for you.
+- [ ] **Confirm the CRD will be updated** (see step 3 above): Helm-owned with `crds.enabled=true`, or applied by hand with `crds.enabled=false`.
 - [ ] **Confirm the cluster Kubernetes version** is within the new build's [supported skew](#kubernetes-version-compatibility).
 
 Only after every box is checked, run the `helm upgrade` and verify as in the routine flow.
@@ -150,12 +188,12 @@ helm dependency update    # regenerates Chart.lock and pulls the new .tgz
 
 Commit both the updated `Chart.lock` and the new `charts/*.tgz`. If ArgoCD serves a stale render after the commit, bust its manifest cache with **App → Hard Refresh** in the UI.
 
-The CRD caveat still applies. ArgoCD reconciling the chart does not apply CRD schema changes from `crds/` any more than `helm upgrade` does. Apply CRD changes the same way: `kubectl apply -f` the new CRD, or manage the CRD as a separate tracked resource.
+The CRD is a normal templated resource, so ArgoCD syncs schema changes with the rest of the chart and no manual CRD step is needed. ArgoCD does not use Helm release ownership, so the [one-time migration](#one-time-migration-helm-takes-ownership-of-the-crd) does not apply. ArgoCD also ignores `helm.sh/resource-policy: keep`: deleting the Application with cascade, or pruning after setting `crds.enabled=false`, deletes the CRD and every `GatewaySync`. If the CRD is managed elsewhere, set `crds.enabled=false`.
 
 ### Rolling back
 
 With ArgoCD auto-sync and `selfHeal: true`, the **UI rollback button does not work.** It reconciles the app straight back to git `HEAD`, undoing the rollback within the sync interval. Roll back by **reverting the bump commit in git**; ArgoCD then syncs to the reverted state. Neither path needs the `argocd` CLI.
 
 :::caution
-A rollback restores the controller and agent images, but it does not revert a CRD you applied by hand. If the new version migrated the `GatewaySync` schema, plan the CRD rollback explicitly before you revert the bump commit.
+A rollback restores the controller and agent images and, with `crds.enabled=true`, the older chart's CRD schema. The API server prunes fields that only exist in the newer schema from `GatewaySync` objects, so if the new version added fields you rely on, plan for that before you revert the bump commit. A CRD you manage with `crds.enabled=false` is not reverted.
 :::

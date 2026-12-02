@@ -8,7 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
-Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. No CRD changes.
+Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. The chart now manages the GatewaySync CRD, so `helm upgrade` keeps it current; existing releases need a one-time ownership step on their first upgrade. No CRD schema changes.
+
+### Breaking Changes
+
+- **The chart renders the `GatewaySync` CRD from `templates/` instead of `crds/`,** so `helm upgrade` now applies CRD schema changes. On the first upgrade of an existing release, Helm refuses to adopt the CRD it did not create and fails with `invalid ownership metadata`. Run that upgrade with `helm upgrade --take-ownership` (Helm 3.17 or later), or first add the Helm ownership metadata to the CRD; see the [Upgrading guide](https://knorrlabs.github.io/stoker-operator/upgrading#one-time-migration-helm-takes-ownership-of-the-crd). New values: `crds.enabled` (default `true`; set `false` to manage the CRD yourself) and `crds.keep` (default `true`, so `helm uninstall` keeps the CRD and every `GatewaySync`) (#182)
 
 ### Fixed
 

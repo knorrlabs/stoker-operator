@@ -54,9 +54,9 @@ manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and Cust
 HELM_CHART_DIR ?= charts/stoker-operator
 
 .PHONY: helm-sync
-helm-sync: manifests ## Sync CRDs and verify RBAC between kustomize config and Helm chart.
-	@cp config/crd/bases/stoker.io_gatewaysyncs.yaml $(HELM_CHART_DIR)/crds/
-	@echo "CRDs copied to $(HELM_CHART_DIR)/crds/"
+helm-sync: manifests ## Render the CRD into the Helm chart templates and verify RBAC between kustomize config and Helm chart.
+	@hack/helm-crd.sh config/crd/bases/stoker.io_gatewaysyncs.yaml > $(HELM_CHART_DIR)/templates/crd-gatewaysync.yaml
+	@echo "CRD rendered to $(HELM_CHART_DIR)/templates/crd-gatewaysync.yaml"
 	@diff <(sed -n '/^rules:/,$$p' config/rbac/role.yaml | sed 's/^[[:space:]]*//' | grep -v '^$$') \
 	      <(sed -n '/^rules:/,$$p' $(HELM_CHART_DIR)/templates/clusterrole.yaml | sed 's/^[[:space:]]*//' | grep -v '^$$') \
 	  && echo "RBAC rules in sync (controller)" \

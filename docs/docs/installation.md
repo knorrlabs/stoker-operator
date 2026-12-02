@@ -123,11 +123,11 @@ helm upgrade stoker oci://ghcr.io/knorrlabs/charts/stoker-operator \
   -n stoker-system --version <target-version>
 ```
 
-:::caution CRDs are not updated by `helm upgrade`
-Helm installs CRDs from a chart's `crds/` directory only on first install. `helm upgrade` never updates them, so a `GatewaySync` schema change between versions is skipped silently unless you apply it by hand.
+:::note The CRD is upgraded with the chart
+The chart renders the `GatewaySync` CRD from its templates (`crds.enabled=true`), so `helm upgrade` keeps it current. A release installed from an older chart, which shipped the CRD in `crds/`, needs a [one-time ownership migration](./upgrading.md#one-time-migration-helm-takes-ownership-of-the-crd) on its first upgrade: add `--take-ownership` (Helm 3.17+) or label and annotate the CRD first. Set `crds.enabled=false` to manage the CRD out of band.
 :::
 
-See the [Upgrading guide](./upgrading.md) for the full procedure: the version policy, the Kubernetes compatibility matrix, applying CRD changes, and GitOps / ArgoCD specifics.
+See the [Upgrading guide](./upgrading.md) for the full procedure: the version policy, the Kubernetes compatibility matrix, the CRD migration, and GitOps / ArgoCD specifics.
 
 ## Uninstalling
 
@@ -158,6 +158,12 @@ See the [Upgrading guide](./upgrading.md) for the full procedure: the version po
 :::caution
 If you uninstall the operator while GatewaySyncs still exist, their `stoker.io/finalizer` blocks deletion until you remove it by hand. After uninstall, running agents keep their last synced files but receive no new commits, and gateway pods created afterwards start without an agent.
 :::
+
+With `crds.keep=true` (the default), `helm uninstall` leaves the `GatewaySync` CRD and all `GatewaySync` resources in place. To remove them as well, delete the CRD, which deletes every `GatewaySync` in the cluster:
+
+```bash
+kubectl delete crd gatewaysyncs.stoker.io
+```
 
 ## Configuration
 

@@ -44,10 +44,11 @@ jobs:
           path: bin
           key: tools-${{ runner.os }}-${{ hashFiles('Makefile') }}
 
-      - name: Verify manifests and generated code are up to date
+      - name: Verify manifests, generated code, and the chart CRD are up to date
         run: |
-          make manifests generate
-          git diff --exit-code config/ api/
+          make manifests generate helm-sync
+          git diff --exit-code config/ api/ charts/
+          test -z "$(git status --porcelain charts/)"
 
   helm-docs:
     name: helm-docs
