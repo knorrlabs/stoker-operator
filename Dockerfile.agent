@@ -19,7 +19,7 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH} \
 FROM alpine:3.24 AS runtime
 # Links the GHCR package to this repo so it inherits repo permissions on push
 LABEL org.opencontainers.image.source="https://github.com/knorrlabs/stoker-operator"
-RUN apk add --no-cache git openssh-client nss_wrapper
+RUN apk upgrade --no-cache && apk add --no-cache git openssh-client nss_wrapper
 WORKDIR /
 COPY --from=builder /workspace/agent .
 USER 65534:65534
