@@ -80,7 +80,7 @@ When `webhookReceiver.enabled` is true, the Helm chart creates a Service for the
 On success, the receiver sets three annotations on the CR and records a `WebhookReceived` event:
 
 - `stoker.io/requested-ref`: the ref from the payload. It overrides `spec.git.ref` until `spec.git.ref` matches it (a leading `v` is ignored on both sides); the controller then removes it.
-- `stoker.io/requested-at`: when the request arrived. Since the release after v0.8.4, the receiver refreshes it on every request (RFC 3339 with nanoseconds), so a webhook that repeats a branch name makes the controller run `ls-remote` again and pick up a moved branch immediately. In v0.8.4 and earlier, a repeated ref returned `202` without touching the CR.
+- `stoker.io/requested-at`: when the request arrived. Since v0.9.0, the receiver refreshes it on every request (RFC 3339 with nanoseconds), so a webhook that repeats a branch name makes the controller run `ls-remote` again and pick up a moved branch immediately. In v0.8.4 and earlier, a repeated ref returned `202` without touching the CR.
 - `stoker.io/requested-by`: the detected format: `github`, `argocd`, `kargo`, or `generic`.
 
 ## Exposing the receiver

@@ -8,7 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
-Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. The chart now manages the GatewaySync CRD, so `helm upgrade` keeps it current; existing releases need a one-time ownership step on their first upgrade. No CRD schema changes.
+## [v0.9.0] - 2026-12-10
+
+Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. The chart now manages the GatewaySync CRD, so `helm upgrade` keeps it current; existing releases need a one-time ownership step on their first upgrade. The release images also clear every fixable HIGH and CRITICAL vulnerability: the agent image installs patched Alpine packages, and `golang.org/x/net` is updated for GO-2026-7051. No CRD schema changes.
 
 ### Breaking Changes
 

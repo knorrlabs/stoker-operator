@@ -62,7 +62,7 @@ spec:
             type: dir
 ```
 
-A gateway named `ignition-blue` syncs from `services/ignition-blue/`, while `ignition-red` syncs from `services/ignition-red/`: same profile, different files. If a gateway's directory does not exist, the `required: true` mapping fails the sync. Since the release after v0.8.4, the optional `config/` mapping is then skipped without an error; in v0.8.4 and earlier, it fails the sync.
+A gateway named `ignition-blue` syncs from `services/ignition-blue/`, while `ignition-red` syncs from `services/ignition-red/`: same profile, different files. If a gateway's directory does not exist, the `required: true` mapping fails the sync. Since v0.9.0, the optional `config/` mapping is then skipped without an error; in v0.8.4 and earlier, it fails the sync.
 
 ## Label-based routing
 

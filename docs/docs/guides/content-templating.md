@@ -181,7 +181,7 @@ spec:
 
 The `{{.Vars.deploymentMode}}` in the **source path** selects `config/overlays/frontend/` from Git, a directory that exists only for this profile. The destination places the overlay in its own resource collection.
 
-Since the release after v0.8.4, if `config/overlays/<mode>/` does not exist at the synced commit, the agent skips this mapping and leaves its destination untouched. Set `required: true` to make a missing overlay fail the sync instead. In v0.8.4 and earlier, a missing optional source fails the sync.
+Since v0.9.0, if `config/overlays/<mode>/` does not exist at the synced commit, the agent skips this mapping and leaves its destination untouched. Set `required: true` to make a missing overlay fail the sync instead. In v0.8.4 and earlier, a missing optional source fails the sync.
 
 ## Alternative: JSON patches for targeted field updates
 

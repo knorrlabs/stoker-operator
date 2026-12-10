@@ -228,7 +228,7 @@ kubectl patch gs <name> -n <ns> --type=merge -p '{"spec":{"paused":false}}'
 
 **Symptom:** `kubectl get gs` shows `READY False`, `STATUS Waiting for gateways to sync`, and `GATEWAYS 0/1 synced`, while `RefResolved` is `True`.
 
-**First, rule out normal start-up:** a new gateway reports `Pending` until Ignition finishes commissioning and the agent's post-commission scan succeeds, which takes a few minutes. Wait for `post-commission sync complete` in the agent log. Only `Running` pods are counted, so a pod that is still starting doesn't appear at all. In v0.8.4 and earlier, the controller can also take up to 60 seconds to notice a new agent status; since the release after v0.8.4 it reacts as soon as the agent writes its status.
+**First, rule out normal start-up:** a new gateway reports `Pending` until Ignition finishes commissioning and the agent's post-commission scan succeeds, which takes a few minutes. Wait for `post-commission sync complete` in the agent log. Only `Running` pods are counted, so a pod that is still starting doesn't appear at all. In v0.8.4 and earlier, the controller can also take up to 60 seconds to notice a new agent status; since v0.9.0 it reacts as soon as the agent writes its status.
 
 **Causes and how to confirm:**
 
@@ -298,7 +298,7 @@ A sync error stops the sync while the agent builds its staging directory, before
 
 **Cause:** a mapping with `required: true` points at a path that doesn't exist at the resolved commit, often because of a typo or a tag that predates the directory.
 
-**Fix:** correct `source` or `spec.git.ref`. Since the release after v0.8.4, a mapping without `required: true` whose source is missing is skipped. In v0.8.4 and earlier, the sync fails with `lstat ... no such file or directory`.
+**Fix:** correct `source` or `spec.git.ref`. Since v0.9.0, a mapping without `required: true` whose source is missing is skipped. In v0.8.4 and earlier, the sync fails with `lstat ... no such file or directory`.
 
 ### Type mismatch
 
