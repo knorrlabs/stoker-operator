@@ -31,6 +31,7 @@ Status-latency and webhook-correctness release. A finished sync reaches the Gate
 
 ### Dependencies
 
+- `golang.org/x/net` v0.62.0 to v0.64.0 (and `golang.org/x/crypto` v0.59.0 to v0.60.0), fixing GO-2026-7051 (CVE-2026-97044), excessive CPU use in IDNA processing that govulncheck finds reachable from the controller and agent through `net/http`
 - Kubernetes libraries v0.37.2 (`api`, `apimachinery`, `client-go`) and controller-runtime v0.25.3 (#237)
 - Release images build with the Go 1.27 image (#234)
 - go-git v5.19.3 (#253), `cel-go` v0.30.0 (indirect, #254), `prometheus/client_golang` v1.25.0 (#262), `doublestar` v4.10.7 (#248, #298, #299), `tidwall/sjson` v1.2.11 (#296, #297)
