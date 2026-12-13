@@ -232,7 +232,7 @@ The first sync after upgrading to a version with this behavior records the list 
 :::note
 `type` is inferred from the source path at sync time, so you do not have to set it. If you set it, the agent checks it and fails the sync when the source is the other type.
 
-Since the release after v0.8.4, if the source does not exist and `required` is `false`, the agent leaves the mapping out of that sync: nothing is copied, and nothing under its destination is deleted. If `required` is `true`, the sync fails. In v0.8.4 and earlier, a missing optional source fails the sync.
+Since v0.9.0, if the source does not exist and `required` is `false`, the agent leaves the mapping out of that sync: nothing is copied, and nothing under its destination is deleted. If `required` is `true`, the sync fails. In v0.8.4 and earlier, a missing optional source fails the sync.
 :::
 
 #### `patches`

@@ -166,7 +166,7 @@ Profile-level `vars` override default `vars` per key, so a development profile c
 :::note
 The `type` field in a mapping is optional. When omitted, the agent checks the source path at sync time to determine whether it is a file or directory. If you specify `type`, the agent validates it against the repository; a mismatch fails the sync.
 
-Since the release after v0.8.4, if the source does not exist and `required` is `false`, the agent leaves the mapping out of that sync and does not apply its patches. With `required: true`, the sync fails. In v0.8.4 and earlier, a missing optional source fails the sync.
+Since v0.9.0, if the source does not exist and `required` is `false`, the agent leaves the mapping out of that sync and does not apply its patches. With `required: true`, the sync fails. In v0.8.4 and earlier, a missing optional source fails the sync.
 :::
 
 ## sjson path syntax
