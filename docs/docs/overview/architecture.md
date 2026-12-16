@@ -43,7 +43,7 @@ The controller reconciles `GatewaySync` custom resources. On each reconciliation
 
 When `rbac.autoBindAgent.enabled` is true (default), the controller also creates a `RoleBinding` named `stoker-agent-{crName}` in the CR's namespace. It binds the gateway pods' ServiceAccounts to the `stoker-agent` ClusterRole. The binding has an `ownerReference` to the GatewaySync CR, so Kubernetes garbage-collects it when you delete the CR.
 
-The controller uses a custom predicate that triggers reconciliation on spec generation changes _or_ annotation changes (used by the webhook receiver to request immediate syncs). The controller also reconciles when a gateway pod changes, when an agent writes its status ConfigMap, and on the polling interval (`spec.polling.interval`, default `60s`). Since the release after v0.8.4, a status ConfigMap write triggers a reconcile immediately; in v0.8.4 and earlier, the CR status updates on the next poll.
+The controller uses a custom predicate that triggers reconciliation on spec generation changes _or_ annotation changes (used by the webhook receiver to request immediate syncs). The controller also reconciles when a gateway pod changes, when an agent writes its status ConfigMap, and on the polling interval (`spec.polling.interval`, default `60s`). Since v0.9.0, a status ConfigMap write triggers a reconcile immediately; in v0.8.4 and earlier, the CR status updates on the next poll.
 
 ### Mutating webhook
 
@@ -90,7 +90,7 @@ flowchart LR
 6. **Scan:** calls the Ignition REST API (`POST /data/api/v1/scan/projects`, then `/data/api/v1/scan/config`) so the gateway reloads without a restart.
 7. **Report:** writes sync results (commit, files changed, scan result, errors) to the status ConfigMap.
 
-:::note First sync after upgrading to v0.8.5 or later
+:::note First sync after upgrading to v0.9.0 or later
 The first sync records the file list and deletes nothing. Files removed from Git before that sync stay on the gateway; delete them once by hand.
 :::
 
@@ -135,7 +135,7 @@ POST /webhook/{namespace}/{crName}
 
 The receiver auto-detects the payload format (GitHub release, ArgoCD, Kargo, or generic `{"ref": "..."}`). It also accepts GitHub push events for the branch the GatewaySync tracks, and ignores pushes to other branches. It then sets the `stoker.io/requested-ref`, `stoker.io/requested-at`, and `stoker.io/requested-by` annotations on the GatewaySync. The controller's reconciliation predicate picks up the annotation change and triggers an immediate sync.
 
-Since the release after v0.8.4, the receiver refreshes `stoker.io/requested-at` on every request, so a webhook that repeats the current branch name still makes the controller re-resolve the branch. In v0.8.4 and earlier, a repeated ref does not trigger a new resolve.
+Since v0.9.0, the receiver refreshes `stoker.io/requested-at` on every request, so a webhook that repeats the current branch name still makes the controller re-resolve the branch. In v0.8.4 and earlier, a repeated ref does not trigger a new resolve.
 
 You can authenticate requests with an HMAC signature (`X-Hub-Signature-256`), a bearer token (`Authorization: Bearer`), or either one when both are configured.
 

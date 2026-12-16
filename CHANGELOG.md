@@ -8,7 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
-Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. The chart now manages the GatewaySync CRD, so `helm upgrade` keeps it current; existing releases need a one-time ownership step on their first upgrade. No CRD schema changes.
+## [v0.9.0] - 2026-12-16
+
+Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. The chart now manages the GatewaySync CRD, so `helm upgrade` keeps it current; existing releases need a one-time ownership step on their first upgrade. The release images clear every fixable HIGH and CRITICAL vulnerability: the agent image moves to Alpine 3.25, and `golang.org/x/net` is updated for GO-2026-7051. No CRD schema changes.
 
 ### Breaking Changes
 
@@ -30,11 +32,12 @@ Status-latency and webhook-correctness release. A finished sync reaches the Gate
 
 ### Dependencies
 
-- Kubernetes libraries v0.37.2 (`api`, `apimachinery`, `client-go`) and controller-runtime v0.25.3 (#237)
-- Release images build with the Go 1.27 image (#234)
-- go-git v5.19.3 (#253), `cel-go` v0.30.0 (indirect, #254), `prometheus/client_golang` v1.25.0 (#262), `doublestar` v4.10.7 (#248, #298, #299), `tidwall/sjson` v1.2.11 (#296, #297)
-- Ginkgo v2.34.0 (#241), Gomega v1.44.0 (#247), golangci-lint v2.15.0 (#250)
-- Documentation site dependencies (#293), trusted GitHub Actions (#294), lock file maintenance (#295, #308)
+- Kubernetes libraries v0.37.4 (`api`, `apimachinery`, `client-go`) and controller-runtime v0.25.3 (#237, #316, #329)
+- Release images build with the Go 1.27 image (#234), and the agent image uses Alpine 3.25, which ships patched BusyBox and OpenSSL packages (#324)
+- `golang.org/x/net` v0.64.0 for GO-2026-7051, with `golang.org/x/crypto` v0.60.0 (#322)
+- go-git v5.19.4 (#253, #321), `golang-jwt/jwt` v5.4.0 (#318), `cel-go` v0.30.0 (indirect, #254), `prometheus/client_golang` v1.25.0 (#262), `doublestar` v4.10.7 (#248, #298, #299), `tidwall/sjson` v1.2.12 (#296, #297, #323)
+- Ginkgo v2.36.0 (#241, #320, #327), Gomega v1.45.0 (#247, #328), golangci-lint v2.15.0 (#250), Trivy v0.77.0 (#319)
+- Documentation site dependencies (#293), trusted GitHub Actions (#294), lock file maintenance (#295, #308, #317, #326)
 
 ### Infrastructure
 
