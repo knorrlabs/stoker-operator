@@ -49,6 +49,15 @@ spec:
             summary: "Designer sessions are blocking sync"
             description: "Active designer sessions have been blocking file sync for more than 30 minutes."
 
+        - alert: StokerGatewayDrifted
+          expr: stoker_controller_gateway_drifted_files > 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Gateway {{ "{{" }} $labels.gateway {{ "}}" }} has drifted from Git"
+            description: "{{ "{{" }} $value {{ "}}" }} file(s) changed on the gateway since its last sync of {{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }}. The next sync overwrites changes to synced files, so commit them to Git first if you want to keep them."
+
         - alert: StokerGitHubAppTokenExpiringSoon
           expr: (stoker_controller_github_app_token_expiry_timestamp_seconds - time()) < 60
           for: 1m

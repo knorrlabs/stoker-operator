@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Drift detection.** The agent now reports synced files that someone edited or deleted on a gateway, and files added by hand to synced projects. Drift shows in `kubectl get gs` (`3/3 synced (1 drifted)`), a new `DriftDetected` condition, `status.discoveredGateways[].drift`, `DriftDetected` and `DriftResolved` events, the `stoker_controller_gateway_drifted_files` and `stoker_agent_drifted_files` metrics, and a `StokerGatewayDrifted` alert. It never reverts a file and does not affect `Ready`. Skip files with the new `driftIgnorePatterns` field in `spec.sync.defaults` or a profile. See the [Drift Detection guide](https://knorrlabs.github.io/stoker-operator/guides/drift-detection)
+
 ## [v0.9.0] - 2026-12-16
 
 Status-latency and webhook-correctness release. A finished sync reaches the GatewaySync without waiting for the next poll, a webhook that repeats a branch name re-resolves the branch, an optional mapping whose source disappears no longer fails the sync, orphan cleanup no longer deletes files that Ignition writes itself, GitHub push webhooks are supported, and three chart settings that silently broke sidecar injection now work. The chart now manages the GatewaySync CRD, so `helm upgrade` keeps it current; existing releases need a one-time ownership step on their first upgrade. The release images clear every fixable HIGH and CRITICAL vulnerability: the agent image moves to Alpine 3.25, and `golang.org/x/net` is updated for GO-2026-7051. No CRD schema changes.

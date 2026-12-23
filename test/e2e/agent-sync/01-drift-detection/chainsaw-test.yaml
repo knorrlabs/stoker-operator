@@ -1,0 +1,167 @@
+apiVersion: chainsaw.kyverno.io/v1alpha1
+kind: Test
+metadata:
+  name: drift-detection
+spec:
+  description: >-
+    Verify the agent reports files edited, deleted or added on a gateway, leaves
+    them alone, keeps Ready True, and clears the report when they are put back
+  steps:
+    - name: Deploy git server and api-key secret
+      try:
+        - apply:
+            file: ../../fixtures/git-server.yaml
+        - apply:
+            file: ../../fixtures/api-key-secret.yaml
+        - script:
+            env:
+              - name: NAMESPACE
+                value: ($namespace)
+            timeout: 90s
+            content: |
+              kubectl wait --for=condition=Ready pod/test-git-server -n $NAMESPACE --timeout=80s
+
+    - name: Create GatewaySync CR
+      try:
+        - apply:
+            resource:
+              apiVersion: stoker.io/v1alpha1
+              kind: GatewaySync
+              metadata:
+                name: test-drift
+              spec:
+                git:
+                  repo: (join('', ['git://test-git-server.', $namespace, '.svc.cluster.local:9418/test-repo.git']))
+                  ref: main
+                sync:
+                  profiles:
+                    default:
+                      syncPeriod: 5
+                      mappings:
+                        - source: services/ignition-blue/projects
+                          destination: projects
+                gateway:
+                  port: 8088
+                  tls: false
+                  api:
+                    secretName: ignition-api-key
+
+    # The gateway is a stub that answers 200 to every request, which is all the
+    # agent's port check and scan calls need.
+    - name: Create gateway pod
+      try:
+        - apply:
+            resource:
+              apiVersion: v1
+              kind: Pod
+              metadata:
+                name: gateway-drift
+                annotations:
+                  stoker.io/inject: "true"
+                  stoker.io/cr-name: test-drift
+              spec:
+                securityContext:
+                  runAsUser: 2003
+                  fsGroup: 2003
+                volumes:
+                  - name: ignition-data
+                    emptyDir: {}
+                containers:
+                  - name: gateway
+                    image: alpine:3.20
+                    command: ["/bin/sh", "-c"]
+                    args:
+                      - |
+                        cat > /tmp/respond <<'SCRIPT'
+                        #!/bin/sh
+                        while read -r line && [ "$line" != "$(printf '\r')" ]; do :; done
+                        printf 'HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'
+                        SCRIPT
+                        chmod +x /tmp/respond
+                        exec nc -lk -p 8088 -e /tmp/respond
+                    volumeMounts:
+                      - name: ignition-data
+                        mountPath: /usr/local/bin/ignition/data
+
+    - name: Assert synced without drift
+      try:
+        - assert:
+            timeout: 120s
+            resource:
+              apiVersion: stoker.io/v1alpha1
+              kind: GatewaySync
+              metadata:
+                name: test-drift
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+                (conditions[?type == 'DriftDetected'].status | [0]): "False"
+
+    - name: Edit, delete and add files on the gateway
+      try:
+        - script:
+            env:
+              - name: NAMESPACE
+                value: ($namespace)
+            timeout: 30s
+            content: |
+              kubectl exec gateway-drift -c gateway -n $NAMESPACE -- sh -c '
+                cd /usr/local/bin/ignition/data/projects &&
+                cp MyProject/project.json /tmp/project.json &&
+                cp SecondProject/project.json /tmp/second.json &&
+                echo "{\"title\": \"edited by hand\"}" > MyProject/project.json &&
+                rm SecondProject/project.json &&
+                echo "{}" > MyProject/added.json'
+
+    - name: Assert drift is reported and Ready is unchanged
+      try:
+        - assert:
+            resource:
+              apiVersion: stoker.io/v1alpha1
+              kind: GatewaySync
+              metadata:
+                name: test-drift
+              status:
+                (conditions[?type == 'Ready'].status | [0]): "True"
+                (conditions[?type == 'DriftDetected'].status | [0]): "True"
+                (conditions[?type == 'AllGatewaysSynced'].message | [0]): 1/1 synced (1 drifted)
+                (discoveredGateways[0].drift):
+                  modified: 1
+                  missing: 1
+                  added: 1
+                  files:
+                    - projects/MyProject/project.json
+                    - projects/SecondProject/project.json
+                    - projects/MyProject/added.json
+        - script:
+            env:
+              - name: NAMESPACE
+                value: ($namespace)
+            timeout: 30s
+            content: |
+              # Reported, never reverted: the edit is still there after more checks.
+              sleep 12
+              kubectl exec gateway-drift -c gateway -n $NAMESPACE -- \
+                grep -q "edited by hand" /usr/local/bin/ignition/data/projects/MyProject/project.json
+
+    - name: Put the files back and assert drift clears
+      try:
+        - script:
+            env:
+              - name: NAMESPACE
+                value: ($namespace)
+            timeout: 30s
+            content: |
+              kubectl exec gateway-drift -c gateway -n $NAMESPACE -- sh -c '
+                cd /usr/local/bin/ignition/data/projects &&
+                cp /tmp/project.json MyProject/project.json &&
+                cp /tmp/second.json SecondProject/project.json &&
+                rm MyProject/added.json'
+        - assert:
+            resource:
+              apiVersion: stoker.io/v1alpha1
+              kind: GatewaySync
+              metadata:
+                name: test-drift
+              status:
+                (conditions[?type == 'DriftDetected'].status | [0]): "False"
+                (conditions[?type == 'AllGatewaysSynced'].message | [0]): 1/1 synced

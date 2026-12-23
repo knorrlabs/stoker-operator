@@ -19,6 +19,7 @@ const (
 	metricsSubsystem = "controller"
 	labelName        = "name"
 	labelNamespace   = "namespace"
+	labelGateway     = "gateway"
 )
 
 var (
@@ -131,7 +132,7 @@ var (
 			Name:      "gateway_sync_status",
 			Help:      "Sync status of each gateway (0=Pending, 1=Synced, 2=Error, 3=MissingSidecar).",
 		},
-		[]string{labelName, labelNamespace, "gateway"},
+		[]string{labelName, labelNamespace, labelGateway},
 	)
 
 	gatewayLastSyncTS = prometheus.NewGaugeVec(
@@ -141,7 +142,17 @@ var (
 			Name:      "gateway_last_sync_timestamp_seconds",
 			Help:      "Unix timestamp of each gateway's last sync.",
 		},
-		[]string{labelName, labelNamespace, "gateway"},
+		[]string{labelName, labelNamespace, labelGateway},
+	)
+
+	gatewayDriftedFiles = prometheus.NewGaugeVec(
+		prometheus.GaugeOpts{
+			Namespace: metricsNamespace,
+			Subsystem: metricsSubsystem,
+			Name:      "gateway_drifted_files",
+			Help:      "Number of files on each gateway that differ from its last sync. Absent until the agent has checked.",
+		},
+		[]string{labelName, labelNamespace, labelGateway},
 	)
 
 	gatewaysMissingSidecar = prometheus.NewGaugeVec(
@@ -170,6 +181,7 @@ func init() {
 		gatewaySyncStatus,
 		gatewayLastSyncTS,
 		gatewaysMissingSidecar,
+		gatewayDriftedFiles,
 	)
 }
 
@@ -183,6 +195,7 @@ func observeGatewayMetrics(gs *stokerv1alpha1.GatewaySync) {
 	// (pod deleted, scaled down) don't keep reporting their last value forever.
 	gatewaySyncStatus.DeletePartialMatch(prometheus.Labels{labelName: name, labelNamespace: ns})
 	gatewayLastSyncTS.DeletePartialMatch(prometheus.Labels{labelName: name, labelNamespace: ns})
+	gatewayDriftedFiles.DeletePartialMatch(prometheus.Labels{labelName: name, labelNamespace: ns})
 
 	syncedCount := 0
 	missingSidecarCount := 0
@@ -200,6 +213,10 @@ func observeGatewayMetrics(gs *stokerv1alpha1.GatewaySync) {
 		// Per-gateway last sync timestamp
 		if gw.LastSyncTime != nil {
 			gatewayLastSyncTS.WithLabelValues(name, ns, gw.Name).Set(float64(gw.LastSyncTime.Unix()))
+		}
+
+		if gw.Drift != nil {
+			gatewayDriftedFiles.WithLabelValues(name, ns, gw.Name).Set(float64(gw.Drift.Total()))
 		}
 	}
 	gatewaysSynced.WithLabelValues(name, ns).Set(float64(syncedCount))
@@ -260,4 +277,5 @@ func cleanupCRMetrics(name, namespace string) {
 	gatewaySyncStatus.DeletePartialMatch(labels)
 	gatewayLastSyncTS.DeletePartialMatch(labels)
 	gatewaysMissingSidecar.DeletePartialMatch(labels)
+	gatewayDriftedFiles.DeletePartialMatch(labels)
 }

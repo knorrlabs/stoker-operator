@@ -237,6 +237,11 @@ type SyncDefaults struct {
 	// explicitly override this setting.
 	// +optional
 	Paused bool `json:"paused,omitempty"`
+
+	// driftIgnorePatterns are glob patterns for destination paths that drift
+	// detection skips. Matching files are still synced. "**" turns it off.
+	// +optional
+	DriftIgnorePatterns []string `json:"driftIgnorePatterns,omitempty"`
 }
 
 // SyncProfileSpec defines a sync profile's configuration.
@@ -272,6 +277,12 @@ type SyncProfileSpec struct {
 	// paused overrides defaults.paused for this profile.
 	// +optional
 	Paused *bool `json:"paused,omitempty"`
+
+	// driftIgnorePatterns are glob patterns for destination paths that drift
+	// detection skips. Matching files are still synced. "**" turns it off.
+	// Merged with defaults.driftIgnorePatterns (additive).
+	// +optional
+	DriftIgnorePatterns []string `json:"driftIgnorePatterns,omitempty"`
 }
 
 // SyncMapping defines a single source->destination file mapping.
@@ -421,6 +432,40 @@ type DiscoveredGateway struct {
 	// projectsSynced lists the Ignition project names synced to this gateway.
 	// +optional
 	ProjectsSynced []string `json:"projectsSynced,omitempty"`
+
+	// drift reports files changed on this gateway since its last sync.
+	// Unset until the agent has checked. Drift is reported, never reverted.
+	// +optional
+	Drift *GatewayDrift `json:"drift,omitempty"`
+}
+
+// GatewayDrift counts the files on a gateway that differ from its last sync.
+type GatewayDrift struct {
+	// modified is the number of synced files changed on the gateway.
+	Modified int32 `json:"modified"`
+
+	// missing is the number of synced files deleted from the gateway.
+	Missing int32 `json:"missing"`
+
+	// added is the number of files added to synced projects on the gateway.
+	Added int32 `json:"added"`
+
+	// files lists the first drifted paths, relative to the data directory.
+	// It is truncated, so it can hold fewer paths than the counts add up to.
+	// +optional
+	Files []string `json:"files,omitempty"`
+
+	// detectedAt is when the gateway began to drift. Unset when nothing has.
+	// +optional
+	DetectedAt *metav1.Time `json:"detectedAt,omitempty"`
+}
+
+// Total returns the number of drifted files. A nil drift has none.
+func (d *GatewayDrift) Total() int32 {
+	if d == nil {
+		return 0
+	}
+	return d.Modified + d.Missing + d.Added
 }
 
 // GatewaySyncStatus defines the observed state of GatewaySync.

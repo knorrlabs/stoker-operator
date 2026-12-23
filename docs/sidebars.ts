@@ -25,6 +25,7 @@ const sidebars: SidebarsConfig = {
         "guides/json-patches",
         "guides/webhook-sync",
         "guides/monitoring",
+        "guides/drift-detection",
         "guides/multi-site-deployment",
       ],
     },

@@ -10,6 +10,7 @@ type ResolvedProfile struct {
 	DryRun                bool              `json:"dryRun"`
 	DesignerSessionPolicy string            `json:"designerSessionPolicy"`
 	Paused                bool              `json:"paused"`
+	DriftIgnorePatterns   []string          `json:"driftIgnorePatterns,omitempty"`
 }
 
 // ResolvedMapping is a source->destination mapping in a resolved profile.

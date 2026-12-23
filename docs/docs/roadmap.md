@@ -31,7 +31,7 @@ Answer "what did the last sync actually do" without reading agent logs.
 - Structured audit logging: per-sync JSON record with timestamp, commit, author, gateway, files, and result
 - Sync diff report included in the audit record
 - Post-sync health verification: confirm project state and tag providers, not just a scan 200
-- Drift detection: re-syncing the same commit reports unexpected changes
+- [Drift detection](./guides/drift-detection.md): report files changed on a gateway since its last sync (merged, unreleased)
 
 ## v0.11.0 (tentative) - Scale
 
