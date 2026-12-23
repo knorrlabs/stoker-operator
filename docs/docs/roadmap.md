@@ -6,15 +6,15 @@ description: Planned features and milestones for Stoker.
 
 # Roadmap
 
-Current version: **v0.8.4**. [See the changelog](https://github.com/knorrlabs/stoker-operator/blob/main/CHANGELOG.md) for release history.
+[See the changelog](https://github.com/knorrlabs/stoker-operator/blob/main/CHANGELOG.md) for release history.
 
 Milestones are release targets in priority order, not promises: scope can shift between minors, the version numbers below are tentative, and the changelog records what actually shipped.
 
 :::note
-v0.7.0 moved the project to the `knorrlabs` GitHub organization, and the v0.8.x releases shipped controller high availability and security fixes. The feature milestones below were renumbered to follow them.
+v0.7.0 moved the project to the `knorrlabs` GitHub organization, and the v0.8.x releases shipped controller high availability and security fixes. v0.9.0 fixes status latency, webhooks and orphan cleanup. The feature milestones below were renumbered to follow them.
 :::
 
-## v0.9.0 (tentative) - Validation and conditions
+## v0.10.0 (tentative) - Validation and conditions
 
 Reject invalid configuration at apply time, and surface agent state where `kubectl get gs` can see it.
 
@@ -24,7 +24,7 @@ Reject invalid configuration at apply time, and surface agent state where `kubec
 - `emptyDir` size limit on the agent repo volume (prevents node disk pressure from large repos)
 - Webhook receiver rate limiting
 
-## v0.10.0 (tentative) - Sync transparency
+## v0.11.0 (tentative) - Sync transparency
 
 Answer "what did the last sync actually do" without reading agent logs.
 
@@ -33,7 +33,7 @@ Answer "what did the last sync actually do" without reading agent logs.
 - Post-sync health verification: confirm project state and tag providers, not just a scan 200
 - Drift detection: re-syncing the same commit reports unexpected changes
 
-## v0.11.0 (tentative) - Scale
+## v0.12.0 (tentative) - Scale
 
 Remove scaling walls for larger fleets. The scale test lands first and measures the contention before any fix is built.
 
