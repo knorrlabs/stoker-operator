@@ -396,6 +396,7 @@ Tag `0.2.0` has the same files as `main`, so the agent moves to the new commit b
 
 ## Next steps
 
+- [Deploy a project from your local Docker stack](https://github.com/knorrlabs/ignition-stack/blob/main/docs/docs/guides/deploy-with-stoker.md) with `ignition-stack`, which generates the GatewaySync, Helm values and API key.
 - [Serve multiple gateways from one profile](./guides/multi-gateway.md) with `{{.GatewayName}}` or `{{.Labels.key}}`.
 - [Trigger syncs from webhooks](./guides/webhook-sync.md) instead of polling.
 - [Set up git authentication](./guides/git-authentication.md) with a token, SSH key or GitHub App for private repositories.
