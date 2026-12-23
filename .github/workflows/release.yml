@@ -3,6 +3,13 @@ name: Release
 on:
   push:
     tags: ["v*"]
+  # release-tag.yml calls this after it tags a new changelog version.
+  workflow_call:
+    inputs:
+      tag:
+        description: Tag to release, such as v1.2.3
+        required: true
+        type: string
 
 permissions:
   contents: write
@@ -10,6 +17,8 @@ permissions:
 
 env:
   REGISTRY: ghcr.io
+  # A called workflow runs with the caller's ref, so the tag comes from the input.
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
   build-images:
@@ -34,6 +43,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
       - name: Log in to GHCR
         uses: docker/login-action@v4
@@ -47,7 +58,7 @@ jobs:
 
       - name: Extract version from tag
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Build and push by digest
         id: build
@@ -102,7 +113,7 @@ jobs:
 
       - name: Extract version from tag
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Download amd64 digest
         uses: actions/download-artifact@v8
@@ -130,6 +141,8 @@ jobs:
     needs: merge-manifests
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
       - name: Set up Helm
         uses: azure/setup-helm@v5
@@ -139,7 +152,7 @@ jobs:
 
       - name: Extract version from tag
         id: version
-        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+        run: echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       - name: Update Chart.yaml version
         run: |
@@ -156,8 +169,11 @@ jobs:
     needs: merge-manifests
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ env.TAG }}
           generate_release_notes: true

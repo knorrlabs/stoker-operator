@@ -73,6 +73,14 @@ make helm-sync    # render CRD into Helm chart templates + verify RBAC parity
 - New CRD fields need `make manifests && make generate && make helm-sync`.
 - E2E test coverage (Chainsaw) is encouraged for end-to-end behavior changes.
 
+## Releasing
+
+1. Open a PR titled `chore(release): prepare vX.Y.Z` that moves the `## [Unreleased]` entries under a new `## [vX.Y.Z] - YYYY-MM-DD` heading in `CHANGELOG.md` and leaves `## [Unreleased]` empty above it.
+2. When the PR merges, `.github/workflows/release-tag.yml` tags the merge commit `vX.Y.Z` and runs `.github/workflows/release.yml`, which builds and scans the images, then publishes them, the Helm chart and the GitHub release. It tags nothing if the version already has a tag, and fails if the version is not newer than the latest tag.
+3. If the release fails its image scan, nothing is published and the tag stays, because tags are protected. Fix the cause, mark the failed version `[not published]` in its changelog heading, and release the next patch version.
+
+Pushing a `v*` tag by hand still starts `release.yml`.
+
 ## Project Layout
 
 ```

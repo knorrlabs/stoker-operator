@@ -1,0 +1,67 @@
+name: Release tag
+
+# Tags a release when a release-prep PR merges: the newest versioned heading in
+# CHANGELOG.md names a version that has no tag yet. A tag pushed with
+# GITHUB_TOKEN starts no other workflow, so this calls release.yml directly.
+# Pushing a v* tag by hand still releases through release.yml's own trigger.
+on:
+  push:
+    branches: [main]
+    paths: [CHANGELOG.md]
+
+permissions: {}
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Create the tag for a new changelog version
+        id: tag
+        run: |
+          heading=$(grep -m1 -E '^## \[v[0-9]+\.[0-9]+\.[0-9]+\]' CHANGELOG.md || true)
+          if [[ -z $heading ]]; then
+            echo "No versioned heading in CHANGELOG.md."
+            exit 0
+          fi
+          tag=$(sed -E 's/^## \[(v[0-9]+\.[0-9]+\.[0-9]+)\].*/\1/' <<<"$heading")
+          if [[ $heading == *"[not published]"* ]]; then
+            echo "$tag is marked not published; nothing to tag."
+            exit 0
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists; nothing to tag."
+            exit 0
+          fi
+          latest=$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' | sort -V | tail -n1)
+          if [[ -n $latest && $(printf '%s\n%s\n' "$latest" "$tag" | sort -V | tail -n1) != "$tag" ]]; then
+            echo "::error::$tag is not newer than the latest tag $latest."
+            exit 1
+          fi
+          git tag "$tag" "$GITHUB_SHA"
+          git push origin "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "Tagged $GITHUB_SHA as $tag." >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    needs: tag
+    if: needs.tag.outputs.tag != ''
+    permissions:
+      contents: write
+      packages: write
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.tag.outputs.tag }}
