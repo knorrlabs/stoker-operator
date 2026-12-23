@@ -19,7 +19,15 @@ spec:
                 value: ($namespace)
             timeout: 90s
             content: |
-              kubectl wait --for=condition=Ready pod/test-git-server -n $NAMESPACE --timeout=80s
+              kubectl wait --for=condition=Ready pod/test-git-server -n $NAMESPACE --timeout=60s
+              # Verify Service endpoints are populated (cannot use cluster DNS from host)
+              for i in $(seq 1 10); do
+                ADDR=$(kubectl get endpoints test-git-server -n $NAMESPACE -o jsonpath='{.subsets[0].addresses[0].ip}' 2>/dev/null)
+                [ -n "$ADDR" ] && exit 0
+                sleep 2
+              done
+              echo "git server endpoints not populated"
+              exit 1
 
     - name: Create GatewaySync CR
       try:
@@ -95,6 +103,18 @@ spec:
               status:
                 (conditions[?type == 'Ready'].status | [0]): "True"
                 (conditions[?type == 'DriftDetected'].status | [0]): "False"
+
+      catch:
+        - script:
+            env:
+              - name: NAMESPACE
+                value: ($namespace)
+            timeout: 30s
+            content: |
+              kubectl get gs,pods,endpoints,events -n $NAMESPACE -o wide
+              kubectl logs gateway-drift -c stoker-agent -n $NAMESPACE --tail=50
+              kubectl logs test-git-server -n $NAMESPACE --tail=30
+              kubectl logs -n stoker-system -l app.kubernetes.io/name=stoker-operator --tail=-1 | grep "$NAMESPACE"
 
     - name: Edit, delete and add files on the gateway
       try:
