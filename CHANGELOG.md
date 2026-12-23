@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- **A gateway no longer stays in `Error` after a failed first-boot scan.** If the scan after the post-commission re-sync failed, the agent treated the commit as already synced and did not try again until the next commit. It now retries with the usual backoff
+- **An unreachable Git server no longer stalls the controller.** The 30-second limit on resolving a ref did not cover opening the connection, which could hang for minutes and hold up a reconcile worker
+
 ## [v0.9.1] - 2026-12-23
 
 Security rebuild of v0.9.0. The v0.9.0 release workflow stopped at its image scan, which found BusyBox CVE-2026-124747 in the agent image, so v0.9.0 was never published. Upgrade from v0.8.4 straight to v0.9.1; every v0.9.0 entry below applies.

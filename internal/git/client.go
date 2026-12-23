@@ -45,7 +45,40 @@ type GoGitClient struct{}
 
 var _ Client = (*GoGitClient)(nil)
 
+// LsRemote returns as soon as ctx ends, even while still connecting.
 func (g *GoGitClient) LsRemote(ctx context.Context, repoURL, ref string, auth transport.AuthMethod) (Result, error) {
+	res, err := runWithContext(ctx, func() (Result, error) {
+		return lsRemote(ctx, repoURL, ref, auth)
+	})
+	if err != nil && ctx.Err() != nil {
+		return Result{}, fmt.Errorf("ls-remote %s: %w", repoURL, ctx.Err())
+	}
+	return res, err
+}
+
+// runWithContext returns fn's result, or ctx's error if ctx ends first. go-git
+// opens connections without a context, so a server that never answers would
+// otherwise block the caller until the kernel gives up, minutes later. An
+// abandoned fn finishes in the background and its result is dropped.
+func runWithContext(ctx context.Context, fn func() (Result, error)) (Result, error) {
+	type outcome struct {
+		res Result
+		err error
+	}
+	done := make(chan outcome, 1) // buffered, so an abandoned fn can still exit
+	go func() {
+		res, err := fn()
+		done <- outcome{res, err}
+	}()
+	select {
+	case o := <-done:
+		return o.res, o.err
+	case <-ctx.Done():
+		return Result{}, ctx.Err()
+	}
+}
+
+func lsRemote(ctx context.Context, repoURL, ref string, auth transport.AuthMethod) (Result, error) {
 	ep, err := transport.NewEndpoint(repoURL)
 	if err != nil {
 		return Result{}, fmt.Errorf("parsing endpoint %s: %w", repoURL, err)

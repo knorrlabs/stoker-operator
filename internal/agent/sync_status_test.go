@@ -111,3 +111,52 @@ func TestSyncOnceScanFailureIsRetryable(t *testing.T) {
 		t.Errorf("synced file missing from live dir: %v", err)
 	}
 }
+
+// TestPostCommissionScanFailureIsRetried pins recovery on first boot. The
+// initial sync records the commit before the gateway starts, so a failed
+// post-commission scan must clear it, or the watcher skips the commit as
+// unchanged and the gateway stays in Error until the next one.
+func TestPostCommissionScanFailureIsRetried(t *testing.T) {
+	t.Parallel()
+	s := runtime.NewScheme()
+	if err := clientgoscheme.AddToScheme(s); err != nil {
+		t.Fatalf("scheme: %v", err)
+	}
+	const profiles = `{"default":{"mappings":[{"source":"config","destination":"config"}],"syncPeriod":30}}`
+	meta := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: MetadataConfigMapName("test-cr"), Namespace: "test-ns"},
+		Data:       map[string]string{"commit": "abc123def456", "ref": "main", "profiles": profiles},
+	}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "gw-0", Namespace: "test-ns"}}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if strings.HasPrefix(req.URL.Path, "/data/api/v1/scan/") {
+			w.WriteHeader(http.StatusUnauthorized)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	a := &Agent{
+		Config: &Config{
+			CRName: "test-cr", CRNamespace: "test-ns",
+			PodName: "gw-0", PodNamespace: "test-ns", GatewayName: "gw-0",
+			RepoPath: t.TempDir(), DataPath: t.TempDir(),
+		},
+		K8sClient:    fake.NewClientBuilder().WithScheme(s).WithObjects(meta, pod).Build(),
+		SyncEngine:   &syncengine.Engine{},
+		IgnitionAPI:  &ignition.Client{BaseURL: srv.URL, HTTPClient: &http.Client{Timeout: 5 * time.Second}},
+		HealthServer: NewHealthServer(":0"),
+		Metrics:      NewAgentMetrics(),
+	}
+	if err := a.syncOnce(context.Background(), "abc123def456", "main", true, profiles); err != nil {
+		t.Fatalf("initial sync: %v", err)
+	}
+	if a.lastSyncedCommit == "" {
+		t.Fatal("the initial sync should record its commit")
+	}
+
+	a.postCommissionSync(context.Background(), "abc123def456", "main")
+	if a.lastSyncedCommit != "" {
+		t.Errorf("lastSyncedCommit = %q after a failed post-commission scan, want empty so it retries", a.lastSyncedCommit)
+	}
+}
