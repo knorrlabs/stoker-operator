@@ -9,35 +9,49 @@ on:
 
 permissions:
   contents: read
-  issues: write
-  pull-requests: write
 
 jobs:
-  e2e:
-    name: e2e-tests
+  # A /test-e2e comment runs the pull request's code, so only people who can push here may start it.
+  authorize:
+    name: authorize
     runs-on: ubuntu-latest
-    timeout-minutes: 30
     if: >-
-      github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch' ||
+      github.event_name != 'issue_comment' ||
       (
-        github.event_name == 'issue_comment' &&
         github.event.issue.pull_request &&
         contains(github.event.comment.body, '/test-e2e')
       )
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
-      - name: React to comment
+      # author_association hides private organization membership, so ask for the permission itself.
+      - name: Check commenter permission and react
         if: github.event_name == 'issue_comment'
         uses: actions/github-script@v9
         with:
           script: |
+            const { data } = await github.rest.repos.getCollaboratorPermissionLevel({
+              ...context.repo,
+              username: context.payload.comment.user.login
+            });
+            if (!['admin', 'write'].includes(data.permission)) {
+              core.setFailed(`/test-e2e needs write access; ${data.user.login} has ${data.permission}.`);
+              return;
+            }
             await github.rest.reactions.createForIssueComment({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
+              ...context.repo,
               comment_id: context.payload.comment.id,
               content: 'rocket'
             });
 
+  e2e:
+    name: e2e-tests
+    needs: authorize
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
       - name: Checkout
         uses: actions/checkout@v7
         with:
