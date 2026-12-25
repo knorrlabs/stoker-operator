@@ -234,9 +234,15 @@ func (a *Agent) postCommissionSync(ctx context.Context, commit, ref string) {
 		log.Info("gateway responsive, running post-commission re-sync")
 		a.syncMu.Lock()
 		err := a.syncOnce(ctx, commit, ref, false, a.lastSyncedProfiles)
+		if err != nil {
+			// The initial sync already recorded this commit, so the watcher
+			// would skip it as unchanged and leave the gateway in Error until
+			// the next commit. Forget it, so the next trigger syncs again.
+			a.lastSyncedCommit = ""
+		}
 		a.syncMu.Unlock()
 		if err != nil {
-			log.Error(err, "post-commission sync failed")
+			log.Error(err, "post-commission sync failed, retrying on the next sync trigger")
 		} else {
 			log.Info("post-commission sync complete")
 		}
