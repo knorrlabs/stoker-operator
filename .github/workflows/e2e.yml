@@ -85,6 +85,7 @@ jobs:
             --test-dir test/e2e/webhook-receiver \
             --test-dir test/e2e/gateway-discovery \
             --test-dir test/e2e/webhook-injection \
+            --test-dir test/e2e/agent-sync \
             --config test/e2e/.chainsaw.yaml
 
       - name: Collect logs on failure

@@ -164,10 +164,11 @@ Baseline settings inherited by all profiles. Individual profiles can override th
 |-------|------|----------|---------|-------------|
 | `excludePatterns` | []string | No | `["**/.git/", "**/.gitkeep", "**/.resources/**"]` | Glob patterns for paths to exclude from sync and from orphan cleanup. See the note below. |
 | `vars` | map[string]string | No | None | Default template variables inherited by all profiles. Profile `vars` override these per key. Keys must be valid identifiers (letters, digits, underscores; no dashes). |
-| `syncPeriod` | int32 | No | `30` | Interval, in seconds, of the agent's fallback check (min 5, max 3600). The agent also checks the metadata ConfigMap every 3 seconds, so new commits apply within seconds. A check syncs only when the commit or the resolved profile changed; it does not re-apply files to undo local edits on the gateway. |
+| `syncPeriod` | int32 | No | `30` | Interval, in seconds, of the agent's fallback check (min 5, max 3600). The agent also checks the metadata ConfigMap every 3 seconds, so new commits apply within seconds. A check syncs only when the commit or the resolved profile changed; it does not re-apply files to undo local edits on the gateway, but it does [report them](../guides/drift-detection.md). |
 | `designerSessionPolicy` | string | No | `"proceed"` | Behavior when Designer sessions are active: `proceed`, `wait`, or `fail` |
 | `dryRun` | bool | No | `false` | Build staging and compare it with `/ignition-data/` without changing it. The agent writes the number of files it would add, modify and delete (`dryRunDiffAdded`, `dryRunDiffModified`, `dryRunDiffDeleted`) to the `stoker-status-{crName}` ConfigMap, skips the scan API, and reports the gateway `Synced`. |
 | `paused` | bool | No | `false` | Stop writing files for every profile that does not override it. The agent still picks up new commits and reports the gateway `Synced` at that commit, even though no files changed. Unpausing re-syncs the current commit. |
+| `driftIgnorePatterns` | []string | No | None | Glob patterns for destination paths that [drift detection](../guides/drift-detection.md) skips. Matching files are still synced. `"**"` turns drift detection off. |
 
 :::note
 The agent always excludes `**/.git`, `**/.git/**`, `**/.gitkeep`, `**/.resources` and `**/.resources/**`, even if you omit them. Setting `excludePatterns` replaces the default list shown above; it does not add to it.
@@ -207,6 +208,7 @@ Each profile supports the following fields:
 | `dryRun` | bool | No | inherited | Overrides `spec.sync.defaults.dryRun` |
 | `designerSessionPolicy` | string | No | inherited | Overrides `spec.sync.defaults.designerSessionPolicy` (`proceed`, `wait`, or `fail`) |
 | `paused` | bool | No | inherited | Overrides `spec.sync.defaults.paused` |
+| `driftIgnorePatterns` | []string | No | None | Additional glob patterns, added to `spec.sync.defaults.driftIgnorePatterns` |
 
 #### Mappings
 
@@ -414,6 +416,7 @@ Each entry in `status.discoveredGateways` represents a single discovered gateway
 | `lastScanResult` | string | Summary of the last Ignition scan API response |
 | `filesChanged` | int32 | Files added, modified and deleted in the last sync (in a dry run, the files that would change) |
 | `projectsSynced` | []string | Ignition project names synced to this gateway |
+| `drift` | object | Files changed on the gateway since the last sync: the counts `modified`, `missing` and `added`, up to 10 paths in `files`, and `detectedAt`. Unset until the agent has checked. See [Drift Detection](../guides/drift-detection.md). |
 
 ### Printer columns
 
@@ -449,6 +452,7 @@ The controller also ignores a status entry that cannot belong to the current pod
 | `RefResolved` | The controller successfully resolved the Git ref to a commit SHA |
 | `ProfilesValid` | All profiles pass validation: no absolute paths or `..` in `source` or `destination`, and every `vars` key is a valid identifier |
 | `AllGatewaysSynced` | All discovered gateway pods report `Synced` status at the desired commit (`status.lastSyncCommit`) |
+| `DriftDetected` | `True` when files on any gateway changed since its last sync, `False` when none did, `Unknown` before the first check. Informational: it does not affect `Ready`. |
 | `SidecarInjected` | All discovered gateway pods have the stoker-agent sidecar container |
 | `SSHHostKeyVerification` | SSH host key verification status: `True` when `knownHosts` is configured, `False` (warning) when SSH auth is used without it. Only present on CRs using SSH key authentication. |
 | `Ready` | `True` when `RefResolved`, `ProfilesValid`, and `AllGatewaysSynced` are all `True`. `False` with reason `Paused` when `spec.paused` is `true`. |

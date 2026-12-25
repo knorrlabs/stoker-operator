@@ -347,6 +347,13 @@ spec:
                         - wait
                         - fail
                         type: string
+                      driftIgnorePatterns:
+                        description: |-
+                          driftIgnorePatterns are glob patterns for destination paths that drift
+                          detection skips. Matching files are still synced. "**" turns it off.
+                        items:
+                          type: string
+                        type: array
                       dryRun:
                         description: |-
                           dryRun causes the agent to sync to a staging directory without
@@ -395,6 +402,14 @@ spec:
                           - wait
                           - fail
                           type: string
+                        driftIgnorePatterns:
+                          description: |-
+                            driftIgnorePatterns are glob patterns for destination paths that drift
+                            detection skips. Matching files are still synced. "**" turns it off.
+                            Merged with defaults.driftIgnorePatterns (additive).
+                          items:
+                            type: string
+                          type: array
                         dryRun:
                           description: dryRun overrides defaults.dryRun for this profile.
                           type: boolean
@@ -590,6 +605,43 @@ spec:
                       description: agentVersion is the version of the sync agent on
                         this gateway.
                       type: string
+                    drift:
+                      description: |-
+                        drift reports files changed on this gateway since its last sync.
+                        Unset until the agent has checked. Drift is reported, never reverted.
+                      properties:
+                        added:
+                          description: added is the number of files added to synced
+                            projects on the gateway.
+                          format: int32
+                          type: integer
+                        detectedAt:
+                          description: detectedAt is when the gateway began to drift.
+                            Unset when nothing has.
+                          format: date-time
+                          type: string
+                        files:
+                          description: |-
+                            files lists the first drifted paths, relative to the data directory.
+                            It is truncated, so it can hold fewer paths than the counts add up to.
+                          items:
+                            type: string
+                          type: array
+                        missing:
+                          description: missing is the number of synced files deleted
+                            from the gateway.
+                          format: int32
+                          type: integer
+                        modified:
+                          description: modified is the number of synced files changed
+                            on the gateway.
+                          format: int32
+                          type: integer
+                      required:
+                      - added
+                      - missing
+                      - modified
+                      type: object
                     filesChanged:
                       description: filesChanged is the number of files changed in
                         the last sync.

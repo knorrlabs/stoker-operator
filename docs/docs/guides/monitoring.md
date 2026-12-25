@@ -27,6 +27,7 @@ The controller exposes metrics over HTTPS on port `metrics.service.port` (defaul
 | `stoker_controller_condition_status` | Gauge | `name`, `namespace`, `type` | Per-condition status (1=True, 0=False) |
 | `stoker_controller_gateway_sync_status` | Gauge | `name`, `namespace`, `gateway` | Per-gateway sync state (0=Pending, 1=Synced, 2=Error, 3=MissingSidecar) |
 | `stoker_controller_gateway_last_sync_timestamp_seconds` | Gauge | `name`, `namespace`, `gateway` | Unix timestamp of the last agent sync per gateway |
+| `stoker_controller_gateway_drifted_files` | Gauge | `name`, `namespace`, `gateway` | Files on each gateway that differ from its last sync. Absent until the agent has checked. See [Drift Detection](./drift-detection.md). |
 | `stoker_controller_gateways_missing_sidecar` | Gauge | `name`, `namespace` | Count of gateways without the stoker-agent sidecar |
 | `stoker_controller_github_app_token_expiry_timestamp_seconds` | Gauge | `app_id`, `installation_id` | Unix timestamp when the cached GitHub App token expires |
 | `stoker_webhook_receiver_requests_total` | Counter | `source`, `status_code` | Webhook receiver requests. `source` is `github`, `argocd`, `kargo`, `generic`, or `unknown` for requests rejected before parsing (bad body, 401). `status_code` is `202`, `400`, `401`, `404` or `500`. |
@@ -55,6 +56,7 @@ Each agent sidecar exposes metrics on port 8083 (plain HTTP) from a standalone P
 | `stoker_agent_last_sync_timestamp_seconds` | Gauge | none | Unix timestamp of the last successful sync |
 | `stoker_agent_last_sync_success` | Gauge | none | Whether the last sync succeeded (1/0) |
 | `stoker_agent_sync_skipped_total` | Counter | `reason` | Skipped syncs by reason (`commit_unchanged`, `paused`, `profile_error`, `designer_blocked`, `backoff`) |
+| `stoker_agent_drifted_files` | Gauge | `change` | Files that differ from the last sync, by change (`modified`, `missing`, `added`) |
 | `stoker_agent_gateway_startup_duration_seconds` | Histogram | none | Time from agent start to gateway becoming responsive |
 
 The agent registry also exports the standard `go_*` and `process_*` collectors.
@@ -119,7 +121,7 @@ prometheusRule:
   enabled: true
 ```
 
-This creates a `PrometheusRule` with five alerts:
+This creates a `PrometheusRule` with six alerts:
 
 | Alert | Fires when | Severity |
 |-------|-----------|----------|
@@ -127,6 +129,7 @@ This creates a `PrometheusRule` with five alerts:
 | `StokerRefResolutionSlow` | p95 `ls-remote` duration exceeds 10s for 5 minutes | warning |
 | `StokerAgentSyncFailing` | An agent's last sync has failed for 15 minutes | critical |
 | `StokerDesignerSessionsBlocking` | Designer sessions have blocked sync for 30 minutes | warning |
+| `StokerGatewayDrifted` | Files on a gateway have differed from its last sync for 15 minutes | warning |
 | `StokerGitHubAppTokenExpiringSoon` | The cached GitHub App token expires within 60 seconds | warning |
 
 Add your own rules with `prometheusRule.additionalRules`, and selector labels with `prometheusRule.labels`.

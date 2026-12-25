@@ -14,6 +14,8 @@ type SyncResult struct {
 	ProjectsSynced []string
 	Duration       time.Duration
 	DryRunDiff     *DryRunDiff
+	// Baseline describes the files a live sync wrote. Nil for a dry run.
+	Baseline *Baseline
 }
 
 // Engine handles syncing files from a source directory to a destination directory.

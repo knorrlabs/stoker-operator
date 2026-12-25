@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Drift detection.** The agent now reports synced files that someone edited or deleted on a gateway, and files added by hand to synced projects. Drift shows in `kubectl get gs` (`3/3 synced (1 drifted)`), a new `DriftDetected` condition, `status.discoveredGateways[].drift`, `DriftDetected` and `DriftResolved` events, the `stoker_controller_gateway_drifted_files` and `stoker_agent_drifted_files` metrics, and a `StokerGatewayDrifted` alert. It never reverts a file and does not affect `Ready`. Skip files with the new `driftIgnorePatterns` field in `spec.sync.defaults` or a profile. See the [Drift Detection guide](https://knorrlabs.github.io/stoker-operator/guides/drift-detection)
+
 ## [v0.9.1] - 2026-12-23
 
 Security rebuild of v0.9.0. The v0.9.0 release workflow stopped at its image scan, which found BusyBox CVE-2026-124747 in the agent image, so v0.9.0 was never published. Upgrade from v0.8.4 straight to v0.9.1; every v0.9.0 entry below applies.

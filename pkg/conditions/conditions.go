@@ -17,6 +17,10 @@ const (
 	// TypeSidecarInjected indicates whether all gateway pods have the stoker-agent sidecar.
 	TypeSidecarInjected = "SidecarInjected"
 
+	// TypeDriftDetected indicates whether any gateway has files changed since its
+	// last sync. It is informational and does not affect Ready.
+	TypeDriftDetected = "DriftDetected"
+
 	// TypeSSHHostKeyVerification indicates whether SSH host key verification is enabled.
 	TypeSSHHostKeyVerification = "SSHHostKeyVerification"
 )
@@ -39,6 +43,9 @@ const (
 	ReasonGitHubAppExchangeFailed     = "GitHubAppExchangeFailed"
 	ReasonHostKeyVerificationDisabled = "HostKeyVerificationDisabled"
 	ReasonHostKeyVerificationEnabled  = "HostKeyVerificationEnabled"
+	ReasonFilesDrifted                = "FilesDrifted"
+	ReasonNoDrift                     = "NoDrift"
+	ReasonDriftNotChecked             = "DriftNotChecked"
 )
 
 // Event reasons for K8s Events (not used as condition reasons).
@@ -49,4 +56,6 @@ const (
 	ReasonDesignerSessionsBlocked = "DesignerSessionsBlocked"
 	ReasonWebhookReceived         = "WebhookReceived"
 	ReasonCloneFailed             = "CloneFailed"
+	ReasonDriftDetected           = "DriftDetected"
+	ReasonDriftResolved           = "DriftResolved"
 )
