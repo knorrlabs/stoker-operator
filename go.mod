@@ -11,7 +11,7 @@ require (
 	github.com/onsi/gomega v1.46.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/tidwall/sjson v1.2.12
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4
