@@ -4,7 +4,7 @@ go 1.26.7
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.10.7
-	github.com/go-git/go-git/v5 v5.19.4
+	github.com/go-git/go-git/v5 v5.19.5
 	github.com/go-logr/logr v1.4.4
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/onsi/ginkgo/v2 v2.39.0
