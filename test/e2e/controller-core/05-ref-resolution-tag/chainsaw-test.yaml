@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: ref-resolution-tag
 spec:
+  namespace: e2e-ref-resolution-tag
   description: Verify ref resolution succeeds for a tag ref
   steps:
     - name: Deploy git server and api-key secret
@@ -61,7 +62,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-ref-tag -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)

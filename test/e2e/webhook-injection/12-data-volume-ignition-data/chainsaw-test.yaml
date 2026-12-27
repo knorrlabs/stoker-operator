@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: data-volume-ignition-data
 spec:
+  namespace: e2e-data-volume-ignition-data
   description: Verify webhook mounts existing "ignition-data" volume into stoker-agent at discovered path
   steps:
     - name: Deploy git server and api-key secret
@@ -61,7 +62,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-datavol-ign -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)

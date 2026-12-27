@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: already-injected
 spec:
+  namespace: e2e-already-injected
   description: Verify webhook is idempotent — does not double-inject stoker-agent
   steps:
     - name: Deploy git server and secrets

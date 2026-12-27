@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: public-repo-no-auth
 spec:
+  namespace: e2e-public-repo-no-auth
   description: Regression test - public repo with no git auth succeeds and sets authType to none
   steps:
     - name: Deploy git server and api-key secret
@@ -61,7 +62,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-pub -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)

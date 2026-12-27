@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: cr-paused-denied
 spec:
+  namespace: e2e-cr-paused-denied
   description: Verify webhook denies pod when GatewaySync CR is paused
   steps:
     - name: Create api-key secret

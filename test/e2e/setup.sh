@@ -72,7 +72,9 @@ kubectl apply -f https://github.com/cert-manager/cert-manager/releases/latest/do
 echo "  Waiting for cert-manager deployments..."
 kubectl wait --for=condition=Available deployment --all -n cert-manager --timeout=120s
 
-# 6. Deploy operator via Helm with local images
+# 6. Deploy operator via Helm with local images. Leave leader election on: the
+# chart runs two replicas, and without it both reconcile the same CR and can
+# overwrite each other's status until the next poll.
 echo "-> Deploying operator via Helm..."
 helm upgrade --install stoker-operator "${PROJECT_ROOT}/charts/stoker-operator" \
   --namespace stoker-system --create-namespace \
@@ -81,7 +83,6 @@ helm upgrade --install stoker-operator "${PROJECT_ROOT}/charts/stoker-operator" 
   --set image.pullPolicy=Never \
   --set agentImage.repository=stoker-agent \
   --set agentImage.tag=e2e \
-  --set leaderElection.enabled=false \
   --set webhookReceiver.enabled=true \
   --wait --timeout 180s
 

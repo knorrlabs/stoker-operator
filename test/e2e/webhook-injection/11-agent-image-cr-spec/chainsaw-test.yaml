@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: agent-image-cr-spec
 spec:
+  namespace: e2e-agent-image-cr-spec
   description: Verify CR spec.agent.image overrides default agent image (tier 2 resolution)
   steps:
     - name: Deploy git server and api-key secret
@@ -65,7 +66,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-img-spec -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)

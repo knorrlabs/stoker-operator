@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: non-annotated-pod
 spec:
+  namespace: e2e-non-annotated-pod
   description: Verify pods without stoker annotations are not injected
   steps:
     - name: Create a plain pod without stoker annotations

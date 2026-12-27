@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: cr-not-found
 spec:
+  namespace: e2e-cr-not-found
   description: Verify webhook denies pod when referenced GatewaySync CR does not exist
   steps:
     - name: Create pod referencing nonexistent GatewaySync CR

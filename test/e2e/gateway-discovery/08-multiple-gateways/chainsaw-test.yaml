@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: gw-multiple-gateways
 spec:
+  namespace: e2e-gw-multiple-gateways
   description: >
     Three Running pods with stoker.io/cr-name should all appear in
     status.discoveredGateways and AllGatewaysSynced message should
@@ -50,7 +51,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-mg -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)
@@ -111,7 +112,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 GW_JSON=$(kubectl get gatewaysync test-mg -n $NAMESPACE -o jsonpath='{.status.discoveredGateways[*].podName}' 2>/dev/null)
@@ -130,7 +131,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-mg -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="AllGatewaysSynced")].status}' 2>/dev/null)

@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: gw-no-annotated-pods
 spec:
+  namespace: e2e-gw-no-annotated-pods
   description: >
     When no pods carry the stoker.io/cr-name annotation, the controller should
     set AllGatewaysSynced=False with reason NoGatewaysDiscovered.
@@ -49,7 +50,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-nap -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)
@@ -64,7 +65,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-nap -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="AllGatewaysSynced")].status}' 2>/dev/null)

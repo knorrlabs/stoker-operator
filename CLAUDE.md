@@ -36,7 +36,7 @@ go test ./internal/syncengine/ -run TestBuildPlan -v
 
 **Unit tests use Ginkgo/Gomega with envtest.** The suite bootstraps a real API server with CRDs from `config/crd/bases/`. Run `make setup-envtest` before running tests from an IDE.
 
-**E2E tests use [Chainsaw](https://kyverno.github.io/chainsaw/) (by Kyverno).** Tests live in `test/e2e/` and run against a real kind cluster with the operator deployed via Helm. Each test gets its own namespace. An in-cluster git server provides repos without external dependencies. Tests cover: controller reconciliation, profile validation, gateway discovery, webhook injection, and webhook receiver.
+**E2E tests use [Chainsaw](https://kyverno.github.io/chainsaw/) (by Kyverno).** Tests live in `test/e2e/` and run against a real kind cluster with the operator deployed via Helm. Each test sets its own namespace (`spec.namespace: e2e-<test name>`), since Chainsaw's random names can collide. An in-cluster git server provides repos without external dependencies. Tests cover: controller reconciliation, profile validation, gateway discovery, webhook injection, and webhook receiver.
 
 ## Architecture
 

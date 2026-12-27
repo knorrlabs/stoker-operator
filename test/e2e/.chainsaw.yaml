@@ -9,7 +9,9 @@ spec:
     cleanup: 60s
     delete: 30s
     error: 30s
-    exec: 60s
+    # Longer than the 60s wait loops in the test scripts, so a loop that gives
+    # up prints what it last saw instead of being killed.
+    exec: 90s
   cleanup:
     skipDelete: false
   execution:

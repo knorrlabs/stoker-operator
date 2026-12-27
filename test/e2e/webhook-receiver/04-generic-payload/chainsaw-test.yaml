@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: webhook-generic-payload
 spec:
+  namespace: e2e-webhook-generic-payload
   description: Verify webhook receiver accepts generic payload and annotates CR
   steps:
     - name: Deploy git server and api-key secret
@@ -63,7 +64,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-wr -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)
@@ -79,17 +80,9 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 30s
+            timeout: 90s
             content: |
-              POD_IP=$(kubectl get pod -n stoker-system -l app.kubernetes.io/name=stoker-operator \
-                -o jsonpath='{.items[0].status.podIP}')
-              kubectl run curl-webhook --rm -i --restart=Never \
-                --image=curlimages/curl:latest \
-                -n $NAMESPACE --timeout=20s -- \
-                curl -sf -X POST \
-                -H "Content-Type: application/json" \
-                -d '{"ref":"v5.0.0"}' \
-                "http://${POD_IP}:9444/webhook/${NAMESPACE}/test-wr"
+              ../../fixtures/post-webhook.sh 202 '{"ref":"v5.0.0"}'
 
     - name: Assert CR annotated with generic ref
       try:
