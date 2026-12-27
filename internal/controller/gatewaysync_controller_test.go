@@ -1005,6 +1005,13 @@ var _ = Describe("GatewaySync Controller", func() {
 			}
 		})
 
+		// retryDue moves the last failure back, as if the backoff delay had passed.
+		retryDue := func(r *GatewaySyncReconciler) {
+			if state, ok := r.backoff[nn]; ok {
+				state.lastFailure = time.Now().Add(-5 * time.Minute)
+			}
+		}
+
 		It("should increase requeue delay on consecutive failures", func() {
 			gitClient := &fakeGitClient{err: fmt.Errorf("connection refused")}
 			r := newReconciler(gitClient)
@@ -1018,12 +1025,19 @@ var _ = Describe("GatewaySync Controller", func() {
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result.RequeueAfter).To(Equal(30 * time.Second))
 
+			// A pod event before the retry is due: still 30s
+			result, err = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.RequeueAfter).To(Equal(30 * time.Second))
+
 			// Reconcile 3: second failure — 60s
+			retryDue(r)
 			result, err = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result.RequeueAfter).To(Equal(60 * time.Second))
 
 			// Reconcile 4: third failure — 120s
+			retryDue(r)
 			result, err = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
 			Expect(err).NotTo(HaveOccurred())
 			Expect(result.RequeueAfter).To(Equal(120 * time.Second))
@@ -1038,8 +1052,10 @@ var _ = Describe("GatewaySync Controller", func() {
 
 			// Drive up failures past the cap
 			for range 10 {
+				retryDue(r)
 				_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
 			}
+			retryDue(r)
 
 			result, err := r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
 			Expect(err).NotTo(HaveOccurred())
@@ -1055,7 +1071,9 @@ var _ = Describe("GatewaySync Controller", func() {
 
 			// Fail a few times
 			_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+			retryDue(r)
 			_, _ = r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
+			retryDue(r)
 			result, _ := r.Reconcile(ctx, reconcile.Request{NamespacedName: nn})
 			Expect(result.RequeueAfter).To(Equal(120 * time.Second))
 

@@ -311,19 +311,25 @@ func (r *GatewaySyncReconciler) backoffDelay(key types.NamespacedName) time.Dura
 	defer r.mu.Unlock()
 
 	state, ok := r.backoff[key]
-	if !ok || state.failureCount == 0 {
-		return 30 * time.Second
+	if !ok {
+		return backoffFor(1)
 	}
-	delay := 30 * time.Second
-	for i := 0; i < state.failureCount-1 && delay < 5*time.Minute; i++ {
-		delay *= 2
-	}
-	if delay > 5*time.Minute {
-		delay = 5 * time.Minute
-	}
-	return delay
+	return backoffFor(state.failureCount)
 }
 
+// backoffFor returns the delay after the given number of consecutive failures.
+func backoffFor(failures int) time.Duration {
+	delay := 30 * time.Second
+	for i := 0; i < failures-1 && delay < 5*time.Minute; i++ {
+		delay *= 2
+	}
+	return min(delay, 5*time.Minute)
+}
+
+// recordFailure counts a failed attempt toward the backoff. Pod, ConfigMap and
+// CR events also trigger reconciles, so an attempt can fail again before the
+// scheduled retry. Those don't count: otherwise a pod starting during a
+// one-second Git outage would push the retry out to minutes.
 func (r *GatewaySyncReconciler) recordFailure(key types.NamespacedName) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -335,6 +341,9 @@ func (r *GatewaySyncReconciler) recordFailure(key types.NamespacedName) {
 	if !ok {
 		state = &backoffState{}
 		r.backoff[key] = state
+	}
+	if state.failureCount > 0 && time.Since(state.lastFailure) < backoffFor(state.failureCount) {
+		return
 	}
 	state.failureCount++
 	state.lastFailure = time.Now()
