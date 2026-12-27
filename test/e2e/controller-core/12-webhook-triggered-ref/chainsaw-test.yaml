@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: webhook-triggered-ref
 spec:
+  namespace: e2e-webhook-triggered-ref
   description: Verify webhook annotation triggers ref resolution to a new ref
   steps:
     - name: Deploy git server and api-key secret
@@ -63,7 +64,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-wtr -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)

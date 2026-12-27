@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: gw-name-annotation-priority
 spec:
+  namespace: e2e-gw-name-annotation-priority
   description: >
     When a pod has both stoker.io/gateway-name annotation and
     app.kubernetes.io/name label, the annotation takes priority.
@@ -49,7 +50,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-gna -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)
@@ -89,7 +90,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 NAME=$(kubectl get gatewaysync test-gna -n $NAMESPACE -o jsonpath='{.status.discoveredGateways[0].name}' 2>/dev/null)

@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: auto-discover-multiple-crs
 spec:
+  namespace: e2e-auto-discover-multiple-crs
   description: Verify webhook denies pod when multiple GatewaySync CRs exist and cr-name is omitted
   steps:
     - name: Create api-key secret

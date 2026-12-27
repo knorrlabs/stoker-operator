@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: basic-injection
 spec:
+  namespace: e2e-basic-injection
   description: Verify webhook injects stoker-agent sidecar with correct volumes and annotations
   steps:
     - name: Deploy git server, api-key secret, and git-token secret
