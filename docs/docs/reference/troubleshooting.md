@@ -282,11 +282,26 @@ kubectl get cm stoker-status-<crName> -n <ns> -o json | jq '.data | map_values(f
 | Code | Likely cause |
 |---|---|
 | 401 | The gateway didn't accept the key. Check that the Secret key matches `spec.gateway.api.secretKey` (default `apiKey`), that the value has the form `name:secret` (for example `ignition-api-key:CYCSdRg...`), and that the matching API token resource is in the synced config. |
+| 403 | The gateway knows the key but doesn't let it in. See [The API key gets HTTP 403](#the-api-key-gets-http-403). |
 | 404 | Something answered on `spec.gateway.port` but doesn't serve `/data/api/v1/scan/*`. Check that the port is the Ignition web server and that the gateway runs Ignition 8.3 or later. |
 | 500 | Gateway internal error. Check the Ignition gateway logs. |
 | `connection refused` | Wrong `spec.gateway.port`, a TLS mismatch with `spec.gateway.tls`, or the gateway isn't up yet. |
 
 **Fix:** correct the port, TLS setting or API key, then wait for the next retry.
+
+### The API key gets HTTP 403
+
+**Cause:** by default, the gateway API accepts only the security level `Authenticated/Roles/Administrator`. Ignition doesn't let an API key hold a level under `Authenticated/Roles`, and logs `Security level 'Authenticated/Roles' cannot be granted via config and will be ignored`. The key needs a level of its own, and commissioning on first boot resets the permissions that accept it.
+
+**Fix:** sync these three resources from Git:
+
+- `ignition/security-levels`: add a level under `Authenticated`, for example `Authenticated/Stoker`.
+- `ignition/security-properties`: add that level to `readPermissions` and `writePermissions`.
+- `ignition/api-token/<name>`: give the key that level.
+
+Then stop commissioning from resetting them. Create `/data/commissioning.json` before the first boot, as the values file in the [Quickstart](../quickstart.md#5-deploy-an-ignition-gateway) does. A gateway that skips commissioning doesn't create an admin user, so sync a `user-source` and an `identity-provider` too.
+
+If your project comes from [ignition-stack](https://github.com/knorrlabs/ignition-stack), `ignition-stack stoker` writes all of this for you.
 
 ## Sync errors
 
