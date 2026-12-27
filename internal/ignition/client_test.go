@@ -90,6 +90,22 @@ func TestTriggerScanProjectsFailureSkipsConfig(t *testing.T) {
 // TestPortCheck pins the post-commission readiness semantics: any HTTP
 // response except 503 means the gateway is up, even an auth rejection,
 // because commissioning may have reset the API token's access.
+// A gateway that just commissioned answers 403 until it restarts, so the error
+// has to tell the user that.
+func TestTriggerScanForbiddenSuggestsRestart(t *testing.T) {
+	t.Parallel() // spends 6s in retry delays
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+
+	c := &Client{BaseURL: srv.URL, HTTPClient: srv.Client()}
+	got := c.TriggerScan().Error
+	if !strings.Contains(got, "HTTP 403") || !strings.Contains(got, "restart") {
+		t.Errorf("error = %q, want HTTP 403 and advice to restart", got)
+	}
+}
+
 func TestPortCheck(t *testing.T) {
 	cases := []struct {
 		name    string

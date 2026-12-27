@@ -28,6 +28,10 @@ func TestBackoffDelaySequence(t *testing.T) {
 		5 * time.Minute,
 	}
 	for i, w := range want {
+		if i > 0 {
+			// The scheduled retry comes once the previous delay is over.
+			r.backoff[key].lastFailure = time.Now().Add(-want[i-1])
+		}
 		r.recordFailure(key)
 		if got := r.backoffDelay(key); got != w {
 			t.Errorf("delay after %d failure(s) = %v, want %v", i+1, got, w)
@@ -37,6 +41,20 @@ func TestBackoffDelaySequence(t *testing.T) {
 	r.resetBackoff(key)
 	if got := r.backoffDelay(key); got != 30*time.Second {
 		t.Errorf("delay after reset = %v, want 30s", got)
+	}
+}
+
+// TestBackoffIgnoresFailuresBeforeRetry covers reconciles that pod or ConfigMap
+// events trigger between a failure and its scheduled retry.
+func TestBackoffIgnoresFailuresBeforeRetry(t *testing.T) {
+	r := &GatewaySyncReconciler{}
+	key := types.NamespacedName{Name: "cr", Namespace: "ns"}
+
+	for range 3 {
+		r.recordFailure(key)
+	}
+	if got := r.backoffDelay(key); got != 30*time.Second {
+		t.Errorf("delay after 3 failures at once = %v, want 30s", got)
 	}
 }
 

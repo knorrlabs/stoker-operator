@@ -301,6 +301,8 @@ kubectl get cm stoker-status-<crName> -n <ns> -o json | jq '.data | map_values(f
 
 Then stop commissioning from resetting them. Create `/data/commissioning.json` before the first boot, as the values file in the [Quickstart](../quickstart.md#5-deploy-an-ignition-gateway) does. A gateway that skips commissioning doesn't create an admin user, so sync a `user-source` and an `identity-provider` too.
 
+To recover a gateway that has already commissioned, restart it once. The agent has restored the synced permissions on disk, but the gateway loads them only at a restart, because the scan that would load them needs those permissions. If the data directory is on a persistent volume, delete the pod: `kubectl delete pod <pod> -n <ns>`. Without a persistent volume, a new pod commissions again and gets the same error.
+
 If your project comes from [ignition-stack](https://github.com/knorrlabs/ignition-stack), `ignition-stack stoker` writes all of this for you.
 
 ## Sync errors
