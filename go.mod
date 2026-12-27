@@ -4,14 +4,14 @@ go 1.26.7
 
 require (
 	github.com/bmatcuk/doublestar/v4 v4.10.7
-	github.com/go-git/go-git/v5 v5.19.4
+	github.com/go-git/go-git/v5 v5.19.5
 	github.com/go-logr/logr v1.4.4
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/onsi/ginkgo/v2 v2.39.1
 	github.com/onsi/gomega v1.47.1
 	github.com/prometheus/client_golang v1.25.0
 	github.com/tidwall/sjson v1.2.12
-	golang.org/x/crypto v0.61.0
+	golang.org/x/crypto v0.62.0
 	k8s.io/api v0.37.4
 	k8s.io/apimachinery v0.37.4
 	k8s.io/client-go v0.37.4
