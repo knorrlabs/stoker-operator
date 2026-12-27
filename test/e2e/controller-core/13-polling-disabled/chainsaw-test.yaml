@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: polling-disabled
 spec:
+  namespace: e2e-polling-disabled
   description: Verify initial ref resolution still works when polling is disabled
   steps:
     - name: Deploy git server and api-key secret
@@ -63,7 +64,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-nopoll -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)

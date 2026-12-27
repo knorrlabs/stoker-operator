@@ -46,7 +46,7 @@ make e2e-test                                                  # run all Chainsa
 make e2e-test-focus TEST=controller-core/08-public-repo-no-auth  # single test
 ```
 
-Tests use [Chainsaw](https://kyverno.github.io/chainsaw/) and run against a kind cluster with an in-cluster git server. Each test gets its own namespace.
+Tests use [Chainsaw](https://kyverno.github.io/chainsaw/) and run against a kind cluster with an in-cluster git server. Each test sets its own namespace, `spec.namespace: e2e-<test name>`, because the random names Chainsaw generates can collide between tests that run at the same time.
 
 ## Modifying CRD Types
 

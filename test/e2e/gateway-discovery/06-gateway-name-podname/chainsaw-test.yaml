@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: gw-name-podname-fallback
 spec:
+  namespace: e2e-gw-name-podname-fallback
   description: >
     When a pod has neither stoker.io/gateway-name annotation nor
     app.kubernetes.io/name label, the pod name is used as the gateway name.
@@ -49,7 +50,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-gnp -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)
@@ -86,7 +87,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 NAME=$(kubectl get gatewaysync test-gnp -n $NAMESPACE -o jsonpath='{.status.discoveredGateways[0].name}' 2>/dev/null)

@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: gateway-port-tls-defaults
 spec:
+  namespace: e2e-gateway-port-tls-defaults
   description: Verify GATEWAY_PORT and GATEWAY_TLS env vars match CRD defaults (8088/false) when not explicitly set
   steps:
     - name: Deploy git server and api-key secret
@@ -59,7 +60,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-port-tls -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)

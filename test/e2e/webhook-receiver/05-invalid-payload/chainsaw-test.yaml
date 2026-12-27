@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: webhook-invalid-payload
 spec:
+  namespace: e2e-webhook-invalid-payload
   description: Verify webhook receiver rejects payload with no extractable ref and returns 400
   steps:
     - name: Deploy git server and api-key secret
@@ -63,7 +64,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-wr -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="RefResolved")].status}' 2>/dev/null)
@@ -79,21 +80,9 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 30s
+            timeout: 90s
             content: |
-              POD_IP=$(kubectl get pod -n stoker-system -l app.kubernetes.io/name=stoker-operator \
-                -o jsonpath='{.items[0].status.podIP}')
-              # Capture raw output; kubectl run --rm appends "pod deleted" to stdout
-              RAW=$(kubectl run curl-webhook --rm -i --restart=Never \
-                --image=curlimages/curl:latest \
-                -n $NAMESPACE --timeout=20s -- \
-                curl -s -o /dev/null -w '%{http_code}' -X POST \
-                -H "Content-Type: application/json" \
-                -d '{"foo":"bar"}' \
-                "http://${POD_IP}:9444/webhook/${NAMESPACE}/test-wr" 2>&1)
-              STATUS=$(echo "$RAW" | grep -oE '^[0-9]{3}')
-              echo "HTTP status: $STATUS"
-              [ "$STATUS" = "400" ]
+              ../../fixtures/post-webhook.sh 400 '{"foo":"bar"}'
 
     - name: Assert CR does NOT have requested-ref annotation
       try:

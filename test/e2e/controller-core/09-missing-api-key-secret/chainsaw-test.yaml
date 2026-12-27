@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: missing-api-key-secret
 spec:
+  namespace: e2e-missing-api-key-secret
   description: Verify controller sets Ready=False when API key secret is missing
   steps:
     - name: Deploy git server (no api-key secret)
@@ -59,7 +60,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-no-api -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)

@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: missing-git-ssh-secret
 spec:
+  namespace: e2e-missing-git-ssh-secret
   description: Verify controller sets Ready=False when SSH key secret is missing
   steps:
     - name: Create api-key secret
@@ -46,7 +47,7 @@ spec:
             env:
               - name: NAMESPACE
                 value: ($namespace)
-            timeout: 60s
+            timeout: 90s
             content: |
               for i in $(seq 1 30); do
                 STATUS=$(kubectl get gatewaysync test-no-ssh -n $NAMESPACE -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null)

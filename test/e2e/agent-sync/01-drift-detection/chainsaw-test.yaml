@@ -3,6 +3,7 @@ kind: Test
 metadata:
   name: drift-detection
 spec:
+  namespace: e2e-drift-detection
   description: >-
     Verify the agent reports files edited, deleted or added on a gateway, leaves
     them alone, keeps Ready True, and clears the report when they are put back
