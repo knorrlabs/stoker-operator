@@ -38,6 +38,7 @@ type AgentMetrics struct {
 	DesignerSessionsActive prometheus.Gauge
 	SyncSkippedTotal       *prometheus.CounterVec
 	GatewayStartupDuration prometheus.Histogram
+	DriftedFiles           *prometheus.GaugeVec
 }
 
 // NewAgentMetrics creates and registers all agent metrics on a standalone registry.
@@ -192,6 +193,15 @@ func NewAgentMetrics() *AgentMetrics {
 				Buckets:   []float64{5, 10, 30, 60, 120, 300, 600},
 			},
 		),
+		DriftedFiles: prometheus.NewGaugeVec(
+			prometheus.GaugeOpts{
+				Namespace: metricsNamespace,
+				Subsystem: metricsSubsystem,
+				Name:      "drifted_files",
+				Help:      "Number of files that differ from the last sync, by change (modified, missing, added).",
+			},
+			[]string{"change"},
+		),
 	}
 
 	reg.MustRegister(
@@ -211,6 +221,7 @@ func NewAgentMetrics() *AgentMetrics {
 		m.DesignerSessionsActive,
 		m.SyncSkippedTotal,
 		m.GatewayStartupDuration,
+		m.DriftedFiles,
 	)
 
 	return m

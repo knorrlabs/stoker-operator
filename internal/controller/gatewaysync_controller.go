@@ -273,6 +273,7 @@ func (r *GatewaySyncReconciler) Reconcile(ctx context.Context, req ctrl.Request)
 	// --- Step 6: Update conditions ---
 
 	r.updateAllGatewaysSyncedCondition(ctx, &gs)
+	r.updateDriftCondition(ctx, &gs)
 	r.updateReadyCondition(ctx, &gs)
 
 	// --- Step 6.5: Update metrics ---
@@ -457,6 +458,8 @@ func (r *GatewaySyncReconciler) resolveProfiles(gs *stokerv1alpha1.GatewaySync) 
 		// Merge excludes: defaults + profile-specific
 		rp.ExcludePatterns = append([]string{}, defaults.ExcludePatterns...)
 		rp.ExcludePatterns = append(rp.ExcludePatterns, p.ExcludePatterns...)
+
+		rp.DriftIgnorePatterns = slices.Concat(defaults.DriftIgnorePatterns, p.DriftIgnorePatterns)
 
 		// Apply overrides with nil-means-inherit
 		rp.SyncPeriod = defaults.SyncPeriod

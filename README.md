@@ -23,7 +23,7 @@ Stoker tends your Ignition gateways, continuously feeding them configuration fro
 - **Profile mappings:** declarative source-to-destination file mappings with glob patterns and per-pod template routing
 - **Content templating:** resolve `{{.GatewayName}}`, `{{.Vars.key}}`, and other variables inside file contents at sync time; no source file modification required
 - **JSON patches:** update specific JSON fields per gateway using sjson dot-notation paths, without modifying source files in Git
-- **Orphan cleanup:** files removed from Git are deleted from mapped destinations, including files Ignition writes there at runtime, so map narrow destinations
+- **Orphan cleanup:** files Stoker synced earlier are deleted from mapped destinations once they are removed from Git; files Ignition writes itself are left alone
 - **Automatic sidecar injection:** a mutating webhook injects the sync agent into annotated pods
 - **Gateway discovery:** the controller discovers annotated pods and aggregates sync status
 - **Webhook receiver:** event-driven sync via `POST /webhook/{namespace}/{crName}`

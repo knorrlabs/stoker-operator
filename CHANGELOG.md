@@ -8,10 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Added
+
+- **Drift detection.** The agent now reports synced files that someone edited or deleted on a gateway, and files added by hand to synced projects. Drift shows in `kubectl get gs` (`3/3 synced (1 drifted)`), a new `DriftDetected` condition, `status.discoveredGateways[].drift`, `DriftDetected` and `DriftResolved` events, the `stoker_controller_gateway_drifted_files` and `stoker_agent_drifted_files` metrics, and a `StokerGatewayDrifted` alert. It never reverts a file and does not affect `Ready`. Skip files with the new `driftIgnorePatterns` field in `spec.sync.defaults` or a profile. See the [Drift Detection guide](https://knorrlabs.github.io/stoker-operator/guides/drift-detection)
+
 ### Fixed
 
-- **A gateway no longer stays in `Error` after a failed first-boot scan.** If the scan after the post-commission re-sync failed, the agent treated the commit as already synced and did not try again until the next commit. It now retries with the usual backoff
-- **An unreachable Git server no longer stalls the controller.** The 30-second limit on resolving a ref did not cover opening the connection, which could hang for minutes and hold up a reconcile worker
+- **A gateway no longer stays in `Error` after a failed first-boot scan.** If the scan after the post-commission re-sync failed, the agent treated the commit as already synced and did not try again until the next commit, even after the gateway was restarted. It now retries with the usual backoff
+- **A scan rejected with HTTP 403 now says what to do.** Ignition's first boot resets the gateway's API permissions, and the gateway loads the synced ones only after a restart. The sync error and [Troubleshooting](https://knorrlabs.github.io/stoker-operator/reference/troubleshooting#scan-failures-non-200-response) now say so
+- **An unreachable Git server no longer stalls the controller.** For `git://` and SSH URLs, the 30-second limit on resolving a ref did not cover opening the connection, which could hang for over two minutes and hold up a reconcile worker
 
 ## [v0.9.1] - 2026-12-23
 

@@ -104,6 +104,12 @@ func (c *Client) postScan(path string) (int, error) {
 			return resp.StatusCode, nil
 		}
 		lastErr = fmt.Errorf("HTTP %d", resp.StatusCode)
+		if resp.StatusCode == http.StatusForbidden {
+			// Commissioning resets the gateway's API permissions in memory. The
+			// re-sync restores them on disk, but loading them takes a scan, which
+			// needs those permissions, or a restart.
+			lastErr = fmt.Errorf("HTTP 403 (the API key has no permission; if the gateway just booted for the first time, restart it to load the synced permissions)")
+		}
 	}
 
 	return 0, fmt.Errorf("after 3 retries: %w", lastErr)
