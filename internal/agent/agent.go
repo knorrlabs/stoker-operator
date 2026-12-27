@@ -54,6 +54,15 @@ type Agent struct {
 	lastSyncedProfiles string // raw profiles JSON; re-sync when CR profile changes
 	initialSyncDone    bool
 
+	// Drift detection, guarded by syncMu. baseline is what the last live sync
+	// wrote; nil after a dry run or while the profile is paused. gatewayStarted
+	// gates checks until the post-commission sync, because commissioning
+	// rewrites synced files. lastStatus is republished when drift changes.
+	baseline       *syncengine.Baseline
+	gatewayStarted bool
+	drift          *stokertypes.DriftStatus
+	lastStatus     *stokertypes.GatewayStatus
+
 	// Exponential backoff for consecutive sync failures.
 	consecutiveErrors int
 	backoffUntil      time.Time
@@ -233,6 +242,7 @@ func (a *Agent) postCommissionSync(ctx context.Context, commit, ref string) {
 		a.Metrics.GatewayStartupDuration.Observe(time.Since(startupStart).Seconds())
 		log.Info("gateway responsive, running post-commission re-sync")
 		a.syncMu.Lock()
+		a.gatewayStarted = true
 		err := a.syncOnce(ctx, commit, ref, false, a.lastSyncedProfiles)
 		a.syncMu.Unlock()
 		if err != nil {
@@ -305,6 +315,9 @@ func (a *Agent) handleSyncTrigger(ctx context.Context, gitURL string) {
 	if meta.Commit == a.lastSyncedCommit && meta.Profiles == a.lastSyncedProfiles {
 		log.V(1).Info("commit and profiles unchanged, skipping sync", "commit", meta.Commit)
 		a.Metrics.SyncSkippedTotal.WithLabelValues("commit_unchanged").Inc()
+		if profile, _, err := a.lookupProfile(meta); err == nil && !profile.Paused && !profile.DryRun {
+			a.reportDrift(ctx, profile)
+		}
 		return
 	}
 
@@ -507,7 +520,7 @@ func (a *Agent) setDesignerBlocked(ctx context.Context, blocked bool) {
 	if a.lastSyncedCommit != "" {
 		status.SyncedCommit = a.lastSyncedCommit
 	}
-	_ = WriteStatusConfigMap(ctx, a.K8sClient, a.Config.CRNamespace, a.Config.CRName, a.Config.GatewayName, status)
+	_ = a.writeStatus(ctx, status)
 }
 
 // formatDesignerSessions builds a human-readable summary of active sessions.
@@ -524,7 +537,7 @@ func (a *Agent) syncOnce(ctx context.Context, commit, ref string, isInitial bool
 	log := logf.FromContext(ctx).WithName("sync")
 
 	syncStart := time.Now()
-	syncResult, profileName, isDryRun, err := a.syncWithProfile(ctx)
+	syncResult, profile, profileName, err := a.syncWithProfile(ctx)
 	a.Metrics.SyncDuration.WithLabelValues(profileName).Observe(time.Since(syncStart).Seconds())
 
 	if err != nil {
@@ -534,6 +547,10 @@ func (a *Agent) syncOnce(ctx context.Context, commit, ref string, isInitial bool
 		a.event(corev1.EventTypeWarning, conditions.ReasonSyncFailed, "Sync failed: %v", err)
 		return fmt.Errorf("sync engine: %w", err)
 	}
+
+	isDryRun := profile.DryRun
+	a.baseline = syncResult.Baseline
+	a.checkDrift(ctx, profile)
 
 	filesChanged := int32(syncResult.FilesAdded + syncResult.FilesModified + syncResult.FilesDeleted)
 	a.Metrics.FilesChanged.WithLabelValues(profileName).Set(float64(filesChanged))
@@ -628,7 +645,7 @@ func (a *Agent) syncOnce(ctx context.Context, commit, ref string, isInitial bool
 		status.DryRunDiffDeleted = int32(len(syncResult.DryRunDiff.Deleted))
 	}
 
-	if err := WriteStatusConfigMap(ctx, a.K8sClient, a.Config.CRNamespace, a.Config.CRName, a.Config.GatewayName, status); err != nil {
+	if err := a.writeStatus(ctx, status); err != nil {
 		log.Error(err, "failed to write status ConfigMap")
 	} else {
 		log.V(1).Info("status written to ConfigMap", "gateway", a.Config.GatewayName, "status", syncStatus)
@@ -660,19 +677,19 @@ func (a *Agent) syncOnce(ctx context.Context, commit, ref string, isInitial bool
 
 // syncWithProfile looks up the resolved profile from the metadata ConfigMap,
 // builds a plan, and executes it.
-func (a *Agent) syncWithProfile(ctx context.Context) (*syncengine.SyncResult, string, bool, error) {
+func (a *Agent) syncWithProfile(ctx context.Context) (*syncengine.SyncResult, *stokertypes.ResolvedProfile, string, error) {
 	log := logf.FromContext(ctx).WithName("profile-sync")
 
 	// Read metadata ConfigMap (contains profiles JSON + git info).
 	meta, err := ReadMetadataConfigMap(ctx, a.K8sClient, a.Config.CRNamespace, a.Config.CRName)
 	if err != nil {
-		return nil, "", false, fmt.Errorf("reading metadata: %w", err)
+		return nil, nil, "", fmt.Errorf("reading metadata: %w", err)
 	}
 
 	// Look up resolved profile.
 	profile, profileName, err := a.lookupProfile(meta)
 	if err != nil {
-		return nil, "", false, err
+		return nil, nil, "", err
 	}
 
 	log.V(1).Info("using profile", "name", profileName)
@@ -680,7 +697,7 @@ func (a *Agent) syncWithProfile(ctx context.Context) (*syncengine.SyncResult, st
 	// Check if profile is paused.
 	if profile.Paused {
 		log.Info("profile is paused, returning zero-change result")
-		return &syncengine.SyncResult{}, profileName, profile.DryRun, nil
+		return &syncengine.SyncResult{}, profile, profileName, nil
 	}
 
 	// Read pod labels for template context.
@@ -690,7 +707,7 @@ func (a *Agent) syncWithProfile(ctx context.Context) (*syncengine.SyncResult, st
 			log.Error(err, "RBAC permission denied — agent cannot read pod labels",
 				"pod", a.Config.PodName, "namespace", a.Config.PodNamespace)
 		}
-		return nil, profileName, profile.DryRun, fmt.Errorf("reading pod labels: %w", err)
+		return nil, nil, profileName, fmt.Errorf("reading pod labels: %w", err)
 	}
 
 	// Build template context.
@@ -699,11 +716,12 @@ func (a *Agent) syncWithProfile(ctx context.Context) (*syncengine.SyncResult, st
 	// Build sync plan (no crExcludes — controller already merged excludes into profile).
 	plan, err := buildSyncPlan(profile, tmplCtx, a.Config.RepoPath, a.Config.DataPath)
 	if err != nil {
-		return nil, profileName, profile.DryRun, fmt.Errorf("building sync plan: %w", err)
+		return nil, nil, profileName, fmt.Errorf("building sync plan: %w", err)
 	}
 
 	// Add engine-level excludes to the plan.
 	plan.ExcludePatterns = append(plan.ExcludePatterns, a.SyncEngine.ExcludePatterns...)
+	plan.Normalize = ignition.NormalizeResource
 
 	log.V(1).Info("executing sync plan",
 		"mappings", len(plan.Mappings),
@@ -714,10 +732,10 @@ func (a *Agent) syncWithProfile(ctx context.Context) (*syncengine.SyncResult, st
 	// Execute the plan.
 	result, err := a.SyncEngine.ExecutePlan(plan)
 	if err != nil {
-		return nil, profileName, profile.DryRun, fmt.Errorf("executing plan: %w", err)
+		return nil, nil, profileName, fmt.Errorf("executing plan: %w", err)
 	}
 
-	return result, profileName, profile.DryRun, nil
+	return result, profile, profileName, nil
 }
 
 // reportError writes an error status to the status ConfigMap.
@@ -731,7 +749,7 @@ func (a *Agent) reportError(ctx context.Context, commit, ref, errMsg string) {
 		AgentVersion: agentVersion,
 		ErrorMessage: errMsg,
 	}
-	_ = WriteStatusConfigMap(ctx, a.K8sClient, a.Config.CRNamespace, a.Config.CRName, a.Config.GatewayName, status)
+	_ = a.writeStatus(ctx, status)
 }
 
 // event emits a K8s event on the cached GatewaySync CR. No-op if recorder or

@@ -64,4 +64,36 @@ type GatewayStatus struct {
 
 	// DesignerSessionsBlocked indicates the agent is waiting for designer sessions to close.
 	DesignerSessionsBlocked bool `json:"designerSessionsBlocked,omitempty"`
+
+	// Drift reports files changed on the gateway since the last sync.
+	// Nil until the agent has checked, which it first does once the gateway is up.
+	Drift *DriftStatus `json:"drift,omitempty"`
+}
+
+// MaxDriftFiles caps DriftStatus.Files: every gateway's status shares one
+// ConfigMap, which Kubernetes limits to 1 MiB.
+const MaxDriftFiles = 10
+
+// DriftStatus summarizes how a gateway's files differ from the last sync.
+type DriftStatus struct {
+	// Modified is the count of synced files changed on the gateway.
+	Modified int32 `json:"modified"`
+
+	// Missing is the count of synced files deleted from the gateway.
+	Missing int32 `json:"missing"`
+
+	// Added is the count of files added to synced projects on the gateway.
+	Added int32 `json:"added"`
+
+	// Files lists up to MaxDriftFiles of the drifted paths.
+	Files []string `json:"files,omitempty"`
+
+	// DetectedAt is when the gateway began to drift (RFC3339 format).
+	// Empty when nothing has drifted.
+	DetectedAt string `json:"detectedAt,omitempty"`
+}
+
+// Total returns the number of drifted files.
+func (d *DriftStatus) Total() int32 {
+	return d.Modified + d.Missing + d.Added
 }

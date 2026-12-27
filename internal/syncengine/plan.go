@@ -37,6 +37,9 @@ type SyncPlan struct {
 	// Binary files must be rejected by the implementation. If nil, template-enabled
 	// mappings are staged without content transformation (no error).
 	ApplyTemplate func(stagedPath string) error
+	// Normalize canonicalizes file content before it is fingerprinted for drift
+	// detection. It never affects what is written. Nil compares exact bytes.
+	Normalize NormalizeFunc
 }
 
 // DryRunDiff reports what a dry-run sync would change.
@@ -109,6 +112,12 @@ func (e *Engine) ExecutePlan(plan *SyncPlan) (*SyncResult, error) {
 		if err := writeManifest(plan.LiveDir, stagedFiles); err != nil {
 			return nil, err
 		}
+
+		baseline, err := newBaseline(plan, stagedFiles, managedRoots, excludes)
+		if err != nil {
+			return nil, err
+		}
+		result.Baseline = baseline
 	}
 
 	// Phase 3: Cleanup staging.

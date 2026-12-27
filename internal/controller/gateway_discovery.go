@@ -43,6 +43,9 @@ func (r *GatewaySyncReconciler) findGatewaySyncForPod(ctx context.Context, pod c
 // stoker-status-{crName}, in the CR's namespace.
 const statusConfigMapPrefix = "stoker-status-"
 
+// maxDriftedNames caps the gateways named in the DriftDetected message.
+const maxDriftedNames = 5
+
 // findGatewaySyncForStatusConfigMap maps an agent's status ConfigMap to its
 // GatewaySync. Agents create that ConfigMap without an owner reference, so
 // Owns() never sees their writes and the CR would otherwise only pick up a
@@ -228,6 +231,7 @@ func (r *GatewaySyncReconciler) collectGatewayStatus(ctx context.Context, gs *st
 		gateways[i].LastScanResult = status.LastScanResult
 		gateways[i].FilesChanged = status.FilesChanged
 		gateways[i].ProjectsSynced = status.ProjectsSynced
+		gateways[i].Drift = gatewayDrift(status.Drift)
 
 		// Parse lastSyncTime as RFC3339
 		if status.LastSyncTime != "" {
@@ -258,7 +262,11 @@ func (r *GatewaySyncReconciler) updateAllGatewaysSyncedCondition(ctx context.Con
 	syncedCount := 0
 	missingSidecarCount := 0
 	behindCount := 0
+	driftedCount := 0
 	for _, gw := range gs.Status.DiscoveredGateways {
+		if gw.Drift.Total() > 0 {
+			driftedCount++
+		}
 		switch {
 		case gatewayInSync(gs, &gw):
 			syncedCount++
@@ -272,6 +280,9 @@ func (r *GatewaySyncReconciler) updateAllGatewaysSyncedCondition(ctx context.Con
 
 	if syncedCount == totalGateways {
 		message := fmt.Sprintf("%d/%d synced", syncedCount, totalGateways)
+		if driftedCount > 0 {
+			message = fmt.Sprintf("%s (%d drifted)", message, driftedCount)
+		}
 		r.setCondition(ctx, gs, conditions.TypeAllGatewaysSynced, metav1.ConditionTrue,
 			conditions.ReasonSyncSucceeded, message)
 	} else {
@@ -282,6 +293,9 @@ func (r *GatewaySyncReconciler) updateAllGatewaysSyncedCondition(ctx context.Con
 		}
 		if behindCount > 0 {
 			notes = append(notes, fmt.Sprintf("%d on an older commit", behindCount))
+		}
+		if driftedCount > 0 {
+			notes = append(notes, fmt.Sprintf("%d drifted", driftedCount))
 		}
 		if len(notes) > 0 {
 			message = fmt.Sprintf("%s (%s)", message, strings.Join(notes, ", "))
@@ -297,6 +311,58 @@ func (r *GatewaySyncReconciler) updateAllGatewaysSyncedCondition(ctx context.Con
 	} else {
 		r.setCondition(ctx, gs, conditions.TypeSidecarInjected, metav1.ConditionTrue,
 			conditions.ReasonSidecarPresent, "All gateways have stoker-agent sidecar")
+	}
+}
+
+// gatewayDrift converts an agent's drift report to its CR status form.
+func gatewayDrift(d *stokertypes.DriftStatus) *stokerv1alpha1.GatewayDrift {
+	if d == nil {
+		return nil
+	}
+	out := &stokerv1alpha1.GatewayDrift{
+		Modified: d.Modified,
+		Missing:  d.Missing,
+		Added:    d.Added,
+		Files:    d.Files,
+	}
+	if t, err := time.Parse(time.RFC3339, d.DetectedAt); err == nil {
+		out.DetectedAt = &metav1.Time{Time: t}
+	}
+	return out
+}
+
+// updateDriftCondition sets the DriftDetected condition. Drift is informational:
+// it does not change AllGatewaysSynced or Ready, so a hand edit on a gateway
+// never fails a rollout that waits on them.
+func (r *GatewaySyncReconciler) updateDriftCondition(ctx context.Context, gs *stokerv1alpha1.GatewaySync) {
+	checked := 0
+	var drifted []string
+	for _, gw := range gs.Status.DiscoveredGateways {
+		if gw.Drift == nil {
+			continue
+		}
+		checked++
+		if n := gw.Drift.Total(); n > 0 {
+			drifted = append(drifted, fmt.Sprintf("%s (%d)", gw.Name, n))
+		}
+	}
+
+	switch {
+	case len(drifted) > 0:
+		names := drifted
+		suffix := ""
+		if len(names) > maxDriftedNames {
+			suffix = fmt.Sprintf(" and %d more", len(names)-maxDriftedNames)
+			names = names[:maxDriftedNames]
+		}
+		r.setCondition(ctx, gs, conditions.TypeDriftDetected, metav1.ConditionTrue, conditions.ReasonFilesDrifted,
+			fmt.Sprintf("Files changed since the last sync on: %s%s", strings.Join(names, ", "), suffix))
+	case checked == 0:
+		r.setCondition(ctx, gs, conditions.TypeDriftDetected, metav1.ConditionUnknown, conditions.ReasonDriftNotChecked,
+			"No gateway has reported a drift check yet")
+	default:
+		r.setCondition(ctx, gs, conditions.TypeDriftDetected, metav1.ConditionFalse, conditions.ReasonNoDrift,
+			fmt.Sprintf("No drift on %d of %d gateway(s) checked", checked, len(gs.Status.DiscoveredGateways)))
 	}
 }
 

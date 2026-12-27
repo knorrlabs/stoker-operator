@@ -9,6 +9,9 @@ import (
 	"path/filepath"
 )
 
+// tempFileInfix marks the temp files copyFile writes next to their destination.
+const tempFileInfix = ".stoker-tmp-"
+
 // copyFile copies src to dst, creating parent directories as needed.
 // Returns true if the file was actually written (new or changed).
 // Symlinks at src are rejected: a malicious repo could symlink to credential
@@ -39,7 +42,7 @@ func copyFile(src, dst string) (bool, error) {
 	}
 	defer func() { _ = in.Close() }()
 
-	out, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+".stoker-tmp-*")
+	out, err := os.CreateTemp(filepath.Dir(dst), filepath.Base(dst)+tempFileInfix+"*")
 	if err != nil {
 		return false, fmt.Errorf("creating temp file for %s: %w", dst, err)
 	}
