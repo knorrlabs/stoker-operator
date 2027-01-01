@@ -7,7 +7,7 @@ require (
 	github.com/go-git/go-git/v5 v5.19.5
 	github.com/go-logr/logr v1.4.4
 	github.com/golang-jwt/jwt/v5 v5.4.0
-	github.com/onsi/ginkgo/v2 v2.40.2
+	github.com/onsi/ginkgo/v2 v2.40.3
 	github.com/onsi/gomega v1.47.4
 	github.com/prometheus/client_golang v1.25.0
 	github.com/tidwall/sjson v1.2.13
