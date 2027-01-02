@@ -1,76 +1,70 @@
 ---
 sidebar_position: 10
 title: Roadmap
-description: Planned features and milestones for Stoker.
+description: The path to Stoker v1.0.0, and ideas for later releases.
 ---
 
 # Roadmap
 
-[See the changelog](https://github.com/knorrlabs/stoker-operator/blob/main/CHANGELOG.md) for release history.
+Stoker has the features planned for v1.0.0. The remaining work is to fix the last reliability gaps, settle the API and its defaults, and test more of Stoker against real Ignition gateways. New features come after v1.0.0.
 
-Milestones are release targets in priority order, not promises: scope can shift between minors, the version numbers below are tentative, and the changelog records what actually shipped.
+Version numbers and scope can change. The [changelog](https://github.com/knorrlabs/stoker-operator/blob/main/CHANGELOG.md) records what shipped.
 
-:::note
-v0.7.0 moved the project to the `knorrlabs` GitHub organization, and the v0.8.x releases shipped controller high availability and security fixes. v0.9.1 fixed status latency, webhooks and orphan cleanup, and v0.10.0 added [drift detection](./guides/drift-detection.md). The feature milestones below were renumbered to follow them.
-:::
+## v0.10.x: Reliability fixes
 
-## v0.11.0 (tentative) - Validation and conditions
+- Retry a gateway's status update until it succeeds. When many gateways finish at the same moment, an agent can give up after three conflicting writes, and the `GatewaySync` then shows that gateway on its old commit until its next status update
+- Fix cases where [drift detection](./guides/drift-detection.md) reports files that nobody changed
 
-Reject invalid configuration at apply time, and surface agent state where `kubectl get gs` can see it.
+## v0.11.0: Final API and defaults
 
-- CEL validation rules on the GatewaySync CRD: reject invalid CRs at apply time with no webhook round trip
-- Conflict detection when multiple profiles map to the same destination path (admission webhook only if CEL cannot express the check)
-- New condition types: `AgentReady`, `RefSkew`
-- `emptyDir` size limit on the agent repo volume (prevents node disk pressure from large repos)
-- Webhook receiver rate limiting
+The last planned release with breaking changes. Stricter validation and different defaults can break existing configurations, so they land before v1.0.0.
 
-## v0.12.0 (tentative) - Sync transparency
+- Reject invalid configuration when it is applied: more than one Git authentication method or an empty `auth`, an empty `ref`, an invalid or very short `polling.interval`, and absolute or `..` paths in mappings. Today the API server accepts all of these
+- Require authentication when the webhook receiver is enabled, unless it is turned off explicitly. Without it, anyone who can reach the receiver can change the Git ref a `GatewaySync` uses
+- Decide whether SSH requires `knownHosts` by default. Today Stoker accepts any host key and reports `SSHHostKeyVerification=False`
+- Decide what `designerSessionPolicy: wait` and `fail` do when the gateway cannot list its Designer sessions. Today the sync continues
+- Document which agent versions work with which controller versions, because running gateways keep their old agent until their pods are recreated
 
-Answer "what did the last sync actually do" without reading agent logs.
+## v1.0.0: Stable API
 
-- Structured audit logging: per-sync JSON record with timestamp, commit, author, gateway, files, and result
-- Sync diff report included in the audit record
-- Post-sync health verification: confirm project state and tag providers, not just a scan 200
+v1.0.0 adds `stoker.io/v1` with the same fields as `stoker.io/v1alpha1`. Both versions stay available throughout 1.x, so existing `GatewaySync` resources keep working and no conversion webhook is needed. After v1.0.0, breaking changes to the API, chart values, annotations or metrics wait for v2.0.0.
 
-## v0.13.0 (tentative) - Scale
+It ships when all of these are true:
 
-Remove scaling walls for larger fleets. The scale test lands first and measures the contention before any fix is built.
+- An automated test syncs a real Ignition gateway, on the latest 8.3 release, from first boot through an update, a hand edit and a restart. The end-to-end tests currently use a placeholder container instead of Ignition
+- Saving from the Designer, and each `designerSessionPolicy`, has been tested with a real Designer session
+- Token, SSH and GitHub App authentication, and a gateway with TLS enabled, have each been tested through a complete sync
+- A test with at least 10 gateways on one `GatewaySync` passes, and its results are documented
+- An automated test upgrades from the previous minor version while gateways still run the old agent
+- A release candidate has run for at least two weeks without a bug that needs a breaking change or puts gateway files at risk
 
-- Scale e2e test: 10+ gateways on a single CR, asserting sync latency and ConfigMap write behavior
-- Informer-based metadata ConfigMap watch replacing the agent's 3s polling
-- Per-gateway status ConfigMap sharding to eliminate write contention
+## After v1.0.0
 
-## v1.0.0 - Stable API
+These ideas do not block v1.0.0 and can be added without breaking changes. User feedback sets their order.
 
-v1.0.0 graduates the API from `stoker.io/v1alpha1` to `stoker.io/v1beta1`, with conversion between served versions and a deprecation window before `v1alpha1` is removed.
+**Visibility:**
 
-It ships when these criteria hold:
+- A record of each sync with its commit, author, files and result
+- Checks that projects and tag providers loaded after a sync, beyond a successful scan
+- `AgentReady` and `RefSkew` conditions
 
-- The Validation, Sync transparency and Scale milestones landed without breaking CRD schema changes, demonstrating the API shape is right
-- Invalid configuration is rejected at apply time, not discovered at sync time
-- Behavior at 10+ gateways per CR is measured by the scale test and documented
-- The upgrade path between minor versions is covered by e2e tests
+**Scale:**
 
-## Future ideas
+- Watch for new commits instead of polling every 3 seconds
+- A separate status ConfigMap per gateway, if the 10-gateway test shows it is needed
+- A size limit on the agent's repository volume, and rate limiting for the webhook receiver
 
-These are valuable but not yet scoped into a release. They'll be prioritized into post-1.0 milestones based on user feedback.
+**Safety:**
 
-**Safety and trust:**
-
-- Designer session project-level granularity (sync Project B while a designer has Project A open)
-- Pre-sync backup with automatic rollback on scan failure
-- Module management (`.modl` sync to `modules/` with `postAction: restart`)
-- Per-CR webhook HMAC secrets replacing the global secret
-- Git commit signature verification (GPG/SSH) for IEC 62443 compliance
+- Sync one project while a Designer has another open
+- Back up before a sync and roll back if the scan fails
+- A choice of what to do about drift: report, restore or alert
+- An approval step, maintenance windows and change freezes for production gateways
+- A webhook secret per `GatewaySync`
+- Git commit signature verification
 
 **Reach:**
 
-- Standalone agent mode (systemd or Windows service for bare-metal Ignition servers)
-- Approval annotation gate for production gateways
-
-**Enterprise:**
-
-- Configurable drift action (report, restore, or alert) building on drift detection
-- Maintenance windows and change freeze schedules
-- External audit sink (SIEM integration via webhook or syslog)
-- Resource quotas and rate limiting for concurrent syncs
+- Module (`.modl`) sync
+- An agent for Ignition servers outside Kubernetes
+- Audit records sent to external systems
