@@ -8,16 +8,47 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+## [v0.10.0] - 2027-01-02
+
+Drift detection release. Stoker now reports when synced files change on a gateway, a gateway recovers by itself from a failed first-boot scan, and an unreachable Git server no longer holds up the controller. No breaking changes. The CRD gains optional fields only, and `helm upgrade` applies them; with `crds.enabled=false`, apply the new CRD yourself. Running gateways start checking for drift once their pods are recreated with the new agent image.
+
 ### Added
 
-- **Drift detection.** The agent now reports synced files that someone edited or deleted on a gateway, and files added by hand to synced projects. Drift shows in `kubectl get gs` (`3/3 synced (1 drifted)`), a new `DriftDetected` condition, `status.discoveredGateways[].drift`, `DriftDetected` and `DriftResolved` events, the `stoker_controller_gateway_drifted_files` and `stoker_agent_drifted_files` metrics, and a `StokerGatewayDrifted` alert. It never reverts a file and does not affect `Ready`. Skip files with the new `driftIgnorePatterns` field in `spec.sync.defaults` or a profile. See the [Drift Detection guide](https://knorrlabs.github.io/stoker-operator/guides/drift-detection)
+- **Drift detection.** The agent now reports synced files that someone edited or deleted on a gateway, and files added by hand to synced projects. Drift shows in `kubectl get gs` (`3/3 synced (1 drifted)`), a new `DriftDetected` condition, `status.discoveredGateways[].drift`, `DriftDetected` and `DriftResolved` events, the `stoker_controller_gateway_drifted_files` and `stoker_agent_drifted_files` metrics, and a `StokerGatewayDrifted` alert. It never reverts a file and does not affect `Ready`. Skip files with the new `driftIgnorePatterns` field in `spec.sync.defaults` or a profile. See the [Drift Detection guide](https://knorrlabs.github.io/stoker-operator/guides/drift-detection) (#338, #366)
 
 ### Fixed
 
-- **A gateway no longer stays in `Error` after a failed first-boot scan.** If the scan after the post-commission re-sync failed, the agent treated the commit as already synced and did not try again until the next commit, even after the gateway was restarted. It now retries with the usual backoff
-- **A scan rejected with HTTP 403 now says what to do.** Ignition's first boot resets the gateway's API permissions, and the gateway loads the synced ones only after a restart. The sync error and [Troubleshooting](https://knorrlabs.github.io/stoker-operator/reference/troubleshooting#the-api-key-gets-http-403) now say so
-- **An unreachable Git server no longer stalls the controller.** For `git://` and SSH URLs, the 30-second limit on resolving a ref did not cover opening the connection, which could hang for over two minutes and hold up a reconcile worker
-- **A brief Git outage no longer delays the controller's retry by minutes.** Pod and ConfigMap events that arrived during the outage each counted as another failure, so the first retry could wait two minutes or more instead of 30 seconds. Failures before the scheduled retry no longer count
+- **A gateway no longer stays in `Error` after a failed first-boot scan.** If the scan after the post-commission re-sync failed, the agent treated the commit as already synced and did not try again until the next commit, even after the gateway was restarted. It now retries with the usual backoff (#341)
+- **A scan rejected with HTTP 403 now says what to do.** Ignition's first boot resets the gateway's API permissions, and the gateway loads the synced ones only after a restart. The sync error and [Troubleshooting](https://knorrlabs.github.io/stoker-operator/reference/troubleshooting#the-api-key-gets-http-403) now say so (#340, #341)
+- **An unreachable Git server no longer stalls the controller.** For `git://` and SSH URLs, the 30-second limit on resolving a ref did not cover opening the connection, which could hang for over two minutes and hold up a reconcile worker (#341)
+- **A brief Git outage no longer delays the controller's retry by minutes.** Pod and ConfigMap events that arrived during the outage each counted as another failure, so the first retry could wait two minutes or more instead of 30 seconds. Failures before the scheduled retry no longer count (#341)
+
+### Known Issues
+
+Drift can be reported although nobody meant to change anything. It is only a report: Stoker changes nothing on the gateway because of it. The [Drift Detection guide](https://knorrlabs.github.io/stoker-operator/guides/drift-detection#changes-you-did-not-make) explains how to clear each case:
+
+- The gateway container's name (the `-n` argument) differs from `systemName` in the synced `system-properties/config.json`, so Ignition rewrites the file on every start
+- A `config.json` in Git leaves out settings, or comes from an older Ignition version, and someone saves that resource on the gateway. Ignition then writes the missing settings
+- Git contains files that belong to one gateway, such as `config/com.inductiveautomation.historian/replication/identity/` in Ignition 2027, which Ignition rewrites itself
+
+### Security
+
+- OpenTelemetry Go v1.48.0 (indirect) for CVE-2026-162186, CVE-2026-162188 and CVE-2026-162195 (#358, #359)
+
+### Documentation
+
+- The rules for how a pull request title sets its label and release notes section are in `CONTRIBUTING.md` (#365)
+
+### Dependencies
+
+- go-git v5.19.5 (#342), `golang.org/x/crypto` v0.62.0 (#325), `tidwall/sjson` v1.2.13 (#362)
+- Ginkgo v2.40.3 (#347, #349, #355, #356, #360, #363), Gomega v1.47.5 (#345, #348, #350, #354, #357, #361, #364), golangci-lint-action v10 (#352)
+- TypeScript 7.1 for the documentation site (#346), lock file maintenance (#353)
+
+### Infrastructure
+
+- Only people with write access can start the end-to-end tests with a `/test-e2e` comment, and pull request labels work again (#337)
+- Three causes of random end-to-end test failures are fixed (#351)
 
 ## [v0.9.1] - 2026-12-23
 
@@ -425,6 +456,11 @@ Initial release — controller + agent sidecar for Git-driven Ignition gateway c
 - **Functional test suite** with phased kind cluster tests (phases 02-09)
 - Unit tests with envtest for controller and syncengine
 
+[v0.10.0]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.10.0
+[v0.9.1]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.9.1
+[v0.9.0]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.9.0
+[v0.8.4]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.8.4
+[v0.8.3]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.8.3
 [v0.8.2]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.8.2
 [v0.8.1]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.8.1
 [v0.8.0]: https://github.com/knorrlabs/stoker-operator/releases/tag/v0.8.0
