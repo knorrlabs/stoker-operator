@@ -223,7 +223,7 @@ func TestDriftIgnorePatterns(t *testing.T) {
 	e.sync(t, false)
 	putFile(t, e.dataDir, "config/a.json", `{"x":2}`)
 
-	e.agent.reportDrift(context.Background(), &stokertypes.ResolvedProfile{DriftIgnorePatterns: []string{"config/**"}})
+	e.agent.refreshStatus(context.Background(), &Metadata{Profiles: `{"default":{"driftIgnorePatterns":["config/**"]}}`})
 	if d := e.status(t).Drift; d == nil || d.Total() != 0 {
 		t.Errorf("drift = %+v, want the ignored file left out", d)
 	}

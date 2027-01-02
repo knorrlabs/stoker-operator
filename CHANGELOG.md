@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 ## [Unreleased]
 
+### Fixed
+
+- **A gateway no longer stays on its old commit in the `GatewaySync` after a successful sync.** When many gateways finished at the same moment, an agent could give up after three conflicting status writes and did not try again until its status next changed. Agents now write only their own entry in the shared status ConfigMap, so they no longer conflict, and a write that fails for another reason is retried on the next check
+
 ## [v0.10.0] - 2027-01-02
 
 Drift detection release. Stoker now reports when synced files change on a gateway, a gateway recovers by itself from a failed first-boot scan, and an unreachable Git server no longer holds up the controller. No breaking changes. The CRD gains optional fields only, and `helm upgrade` applies them; with `crds.enabled=false`, apply the new CRD yourself. Running gateways start checking for drift once their pods are recreated with the new agent image.

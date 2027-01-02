@@ -73,68 +73,50 @@ func ParseResolvedProfiles(raw string) (map[string]*stokertypes.ResolvedProfile,
 	return profiles, nil
 }
 
-// WriteStatusConfigMap writes the agent's status to the status ConfigMap.
-// Uses optimistic concurrency with retry on conflict.
+// WriteStatusConfigMap writes the agent's status to its key in the status
+// ConfigMap, creating the ConfigMap if it does not exist. Every gateway of a CR
+// shares that ConfigMap, so this patches one key without a resourceVersion:
+// agents that write at the same moment neither conflict nor overwrite each other.
 func WriteStatusConfigMap(ctx context.Context, c client.Client, namespace, crName, gatewayName string, status *stokertypes.GatewayStatus) error {
-	cmName := StatusConfigMapName(crName)
-	key := types.NamespacedName{Name: cmName, Namespace: namespace}
-
 	statusJSON, err := json.Marshal(status)
 	if err != nil {
 		return fmt.Errorf("marshaling status: %w", err)
 	}
+	data := map[string]string{gatewayName: string(statusJSON)}
 
-	for range 3 {
-		cm := &corev1.ConfigMap{}
-		err := c.Get(ctx, key, cm)
-
-		if errors.IsForbidden(err) {
-			logf.FromContext(ctx).Error(err, "RBAC permission denied — cannot write status ConfigMap",
-				"configmap", cmName, "namespace", namespace,
-				"hint", fmt.Sprintf("ensure agent RBAC: kubectl create rolebinding stoker-agent -n %s --clusterrole=stoker-agent --serviceaccount=%s:<service-account>", namespace, namespace))
-			return fmt.Errorf("writing status ConfigMap (permission denied): %w", err)
-		}
-		if errors.IsNotFound(err) {
-			// Create new ConfigMap.
-			cm = &corev1.ConfigMap{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      cmName,
-					Namespace: namespace,
-					Labels: map[string]string{
-						"app.kubernetes.io/managed-by": "stoker-agent",
-						stokertypes.LabelCRName:        crName,
-					},
-				},
-				Data: map[string]string{
-					gatewayName: string(statusJSON),
-				},
-			}
-			if createErr := c.Create(ctx, cm); createErr != nil {
-				if errors.IsAlreadyExists(createErr) {
-					continue // retry — another agent created it first
-				}
-				return fmt.Errorf("creating status ConfigMap: %w", createErr)
-			}
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("getting status ConfigMap: %w", err)
-		}
-
-		// Update existing ConfigMap.
-		if cm.Data == nil {
-			cm.Data = make(map[string]string)
-		}
-		cm.Data[gatewayName] = string(statusJSON)
-
-		if updateErr := c.Update(ctx, cm); updateErr != nil {
-			if errors.IsConflict(updateErr) {
-				continue // retry with fresh resourceVersion
-			}
-			return fmt.Errorf("updating status ConfigMap: %w", updateErr)
-		}
-		return nil
+	patch, err := json.Marshal(map[string]any{"data": data})
+	if err != nil {
+		return fmt.Errorf("marshaling status patch: %w", err)
 	}
 
-	return fmt.Errorf("failed to write status after 3 retries")
+	cm := &corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{
+		Name:      StatusConfigMapName(crName),
+		Namespace: namespace,
+	}}
+	patchKey := func() error {
+		return c.Patch(ctx, cm.DeepCopy(), client.RawPatch(types.MergePatchType, patch))
+	}
+
+	err = patchKey()
+	if errors.IsNotFound(err) {
+		created := cm.DeepCopy()
+		created.Labels = map[string]string{
+			"app.kubernetes.io/managed-by": "stoker-agent",
+			stokertypes.LabelCRName:        crName,
+		}
+		created.Data = data
+		if err = c.Create(ctx, created); errors.IsAlreadyExists(err) {
+			err = patchKey() // another agent created it first
+		}
+	}
+	if errors.IsForbidden(err) {
+		logf.FromContext(ctx).Error(err, "RBAC permission denied: cannot write status ConfigMap",
+			"configmap", cm.Name, "namespace", namespace,
+			"hint", fmt.Sprintf("ensure agent RBAC: kubectl create rolebinding stoker-agent -n %s --clusterrole=stoker-agent --serviceaccount=%s:<service-account>", namespace, namespace))
+		return fmt.Errorf("writing status ConfigMap (permission denied): %w", err)
+	}
+	if err != nil {
+		return fmt.Errorf("writing status ConfigMap %s: %w", cm.Name, err)
+	}
+	return nil
 }

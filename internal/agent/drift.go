@@ -16,16 +16,16 @@ import (
 	stokertypes "github.com/knorrlabs/stoker-operator/pkg/types"
 )
 
-// reportDrift checks for drift and republishes the gateway's status if the
-// result changed. The caller holds syncMu.
-func (a *Agent) reportDrift(ctx context.Context, profile *stokertypes.ResolvedProfile) {
-	previous := a.drift
-	if !a.checkDrift(ctx, profile) || a.lastStatus == nil {
+// refreshStatus republishes the gateway's status without a sync, if the drift
+// result changed or the last write failed. The caller holds syncMu.
+func (a *Agent) refreshStatus(ctx context.Context, meta *Metadata) {
+	profile, _, err := a.lookupProfile(meta)
+	driftChanged := err == nil && !profile.Paused && !profile.DryRun && a.checkDrift(ctx, profile)
+	if a.lastStatus == nil || (!driftChanged && !a.statusUnpublished) {
 		return
 	}
 	if err := a.writeStatus(ctx, a.lastStatus); err != nil {
-		logf.FromContext(ctx).WithName("drift").Error(err, "failed to write drift to status ConfigMap, retrying on the next check")
-		a.drift = previous
+		logf.FromContext(ctx).WithName("status").Error(err, "failed to write status ConfigMap, retrying on the next check")
 	}
 }
 
@@ -78,12 +78,14 @@ func (a *Agent) checkDrift(ctx context.Context, profile *stokertypes.ResolvedPro
 }
 
 // writeStatus publishes the agent's status with the latest drift result and
-// keeps it, so a later drift change can republish it.
+// keeps it, so refreshStatus can republish it.
 func (a *Agent) writeStatus(ctx context.Context, status *stokertypes.GatewayStatus) error {
 	published := *status
 	published.Drift = a.drift
 	a.lastStatus = &published
-	return WriteStatusConfigMap(ctx, a.K8sClient, a.Config.CRNamespace, a.Config.CRName, a.Config.GatewayName, &published)
+	err := WriteStatusConfigMap(ctx, a.K8sClient, a.Config.CRNamespace, a.Config.CRName, a.Config.GatewayName, &published)
+	a.statusUnpublished = err != nil
+	return err
 }
 
 // syncedProjectDirs returns the directory of every Ignition project that has at
