@@ -57,16 +57,18 @@ kubectl get gs my-gateway -o json | jq '.status.discoveredGateways[] | {name, dr
 
 New files under `config/` are not reported, because Ignition creates resources there on its own. A new project that Git knows nothing about is not reported either.
 
-Saving a resource without changing it does not count. Ignition rewrites the files on every save, so the agent ignores JSON formatting and key order, the timestamp, user and signature in `resource.json`, and unset (`null`) settings in `config.json`.
+Saving a resource without changing it does not count. Ignition rewrites the files on every save, so the agent ignores JSON formatting and key order, the timestamp, user and signature in `resource.json`, unset (`null`) settings in `config.json`, and the order of security levels.
 
 Checks start after the [post-commission re-sync](../overview/architecture.md#post-commission-re-sync), so files that commissioning overwrites are not reported. A profile that is paused or in dry-run mode is not checked, and neither is a CR with `spec.paused`.
 
 ## Changes you did not make
 
-Two cases can report drift although nobody meant to change anything:
+Some cases can report drift although nobody meant to change anything:
 
 - **The gateway name differs from Git.** When the gateway container starts with a name (the `-n` argument) that is not the `systemName` in the synced `system-properties/config.json`, Ignition rewrites that file on every start. Set the name in Git to match, for example with a [JSON patch](./json-patches.md).
 - **A hand-written `config.json` leaves out settings.** The first save on the gateway writes the defaults out, such as `"readOnly": false`. Copy the gateway's version of the file to Git once.
+- **The config in Git comes from an older Ignition version.** The gateway runs with it and reports no drift, but the first save of a resource writes the settings that the newer version added. Copy the gateway's version of the file to Git once.
+- **Git contains files that belong to one gateway.** Outside `config/resources/`, Ignition keeps state that it rewrites itself, such as `config/com.inductiveautomation.historian/replication/identity/` in Ignition 2027 and `config/ignition/tags/valueStore.idb`. Keep these files out of Git: a sync would also replace the gateway's own state. Map `config/resources` instead of `config`, or add the paths to `excludePatterns`.
 
 ## Ignore files
 
