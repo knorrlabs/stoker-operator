@@ -208,7 +208,7 @@ A correctness, security, and observability hardening release. No new features, C
 
 ### Documentation
 
-- Corrected `CLAUDE.md` and the architecture docs: GitHub App tokens are delivered via Secret, not ConfigMap, and references to the vestigial `stoker-changes` ConfigMap and the never-implemented ref-override annotation constant were removed (#151).
+- Corrected the architecture docs: GitHub App tokens are delivered via Secret, not ConfigMap, and references to the vestigial `stoker-changes` ConfigMap and the never-implemented ref-override annotation constant were removed (#151).
 
 ### Tests
 

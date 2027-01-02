@@ -73,6 +73,21 @@ make helm-sync    # render CRD into Helm chart templates + verify RBAC parity
 - New CRD fields need `make manifests && make generate && make helm-sync`.
 - E2E test coverage (Chainsaw) is encouraged for end-to-end behavior changes.
 
+The type and scope in the PR title set the label and the release notes section:
+
+| Title | Label | Release notes section |
+|-------|-------|-----------------------|
+| any type with the `deps` scope, such as `fix(deps):` | `dependencies` | Dependencies |
+| `feat` | `enhancement` | Features |
+| `fix` | `bug` | Bug Fixes |
+| `docs` | `documentation` | Documentation |
+| `build`, `chore`, `ci`, `perf`, `refactor`, `revert`, `style`, `test` | `maintenance` | Maintenance |
+
+- Renovate's `security` label puts a PR under Security, ahead of every row above.
+- Any other title gets no label and lands under Other Changes.
+- To move a PR to another section, retitle it. The workflow reruns on edit and swaps its label.
+- Use the `deps` scope only for dependency updates.
+
 ## Project Layout
 
 ```
