@@ -32,6 +32,17 @@ func TestNormalizeResource(t *testing.T) {
   "lastModificationSignature":"c3df3884","enabled":true}}`,
 		},
 		{
+			// Written by Ignition 8.3.11 and 2027.2.0-beta4 for a hand-added level.
+			name: "security levels reordered", rel: "config/resources/core/ignition/security-levels/config.json", equal: true,
+			a: `{"securityLevels":[{"name":"Authenticated","children":[{"name":"Roles","children":[]},{"name":"Stoker","description":"","children":[]}]}]}`,
+			b: `{"securityLevels":[{"name":"Authenticated","children":[{"name":"Stoker","children":[]},{"name":"Roles","children":[]}]}]}`,
+		},
+		{
+			name: "security level added", rel: "config/resources/core/ignition/security-properties/config.json",
+			a: `{"readPermissions":{"securityLevels":[{"name":"A","children":[]}]}}`,
+			b: `{"readPermissions":{"securityLevels":[{"name":"A","children":[]},{"name":"B","children":[]}]}}`,
+		},
+		{
 			// The gateway also writes defaults the source left out. They cannot be
 			// told apart from a real change, because a default may be true.
 			name: "omitted default written out", rel: provider + "config.json",
