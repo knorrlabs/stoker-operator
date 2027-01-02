@@ -57,11 +57,13 @@ type Agent struct {
 	// Drift detection, guarded by syncMu. baseline is what the last live sync
 	// wrote; nil after a dry run or while the profile is paused. gatewayStarted
 	// gates checks until the post-commission sync, because commissioning
-	// rewrites synced files. lastStatus is republished when drift changes.
-	baseline       *syncengine.Baseline
-	gatewayStarted bool
-	drift          *stokertypes.DriftStatus
-	lastStatus     *stokertypes.GatewayStatus
+	// rewrites synced files. lastStatus is republished when drift changes, or
+	// when statusUnpublished says that its last write failed.
+	baseline          *syncengine.Baseline
+	gatewayStarted    bool
+	drift             *stokertypes.DriftStatus
+	lastStatus        *stokertypes.GatewayStatus
+	statusUnpublished bool
 
 	// Exponential backoff for consecutive sync failures.
 	consecutiveErrors int
@@ -321,9 +323,7 @@ func (a *Agent) handleSyncTrigger(ctx context.Context, gitURL string) {
 	if meta.Commit == a.lastSyncedCommit && meta.Profiles == a.lastSyncedProfiles {
 		log.V(1).Info("commit and profiles unchanged, skipping sync", "commit", meta.Commit)
 		a.Metrics.SyncSkippedTotal.WithLabelValues("commit_unchanged").Inc()
-		if profile, _, err := a.lookupProfile(meta); err == nil && !profile.Paused && !profile.DryRun {
-			a.reportDrift(ctx, profile)
-		}
+		a.refreshStatus(ctx, meta)
 		return
 	}
 
